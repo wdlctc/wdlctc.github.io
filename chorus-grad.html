@@ -244,10 +244,10 @@
     </div>
 
     <h2>3. The CHORUS-GRAD Architecture</h2>
-    <p>The wide-head experiments led us to keep the prediction rule in place at inference. We changed how the model reads tokens, retrieves local patterns and scores the next token.</p>
+    <p>The wide-head experiments led us to keep the prediction rule in place at inference. <strong>CHORUS-GRAD</strong> rethinks how language models remember, learn, and predict words&mdash;while keeping a single vocabulary projection.</p>
 
-    <img src="chorusgrad_arch.png" alt="CHORUS-GRAD End-to-End Architecture Blueprint">
-    <p class="caption">The diagram shows the lean 8B design. The 1B dense experiment described below also includes a byte-level encoder and a factorized bigram feature.</p>
+    <img src="chorusgrad_fig0.png" alt="CHORUS-GRAD four-module architecture walkthrough on 'I live in New [York]'">
+    <p class="caption">Figure 1 from the paper: end-to-end <strong>CHORUS-GRAD</strong> architecture illustrated on <em>&ldquo;I live in New [York]&rdquo;</em> across all four modules&mdash;Chorus-PLE local phrase memory with odd-layer gates, Gradient-Scaled Residual Tying, Foldable Byte-CNN, and 2-scalar Generalized Sigsoftmax&mdash;preserving a single vocabulary projection.</p>
 
     <h3>3.1 Giving input embeddings room to adapt</h3>
     <p>With <a href="https://github.com/wdlctc/chorus-grad/blob/main/src/heads.py#L1484-L1494">Gradient-Scaled Residual Tying</a>, the input embedding is <var>E</var><sub>in</sub> = <var>E</var><sub>out</sub> + <var>UV</var><sup>T</sup>. The low-rank term lets the model adjust how it reads a token independently of how it scores that token. During training we scale the input branch&rsquo;s gradient into the shared matrix by 0.25. The output branch keeps its full gradient. We also train a Byte-CNN on each token&rsquo;s UTF-8 bytes and fold its contribution into the vocabulary weights before serving.</p>
@@ -345,6 +345,22 @@
         <strong>What does one projection cost?</strong> Both 1B models spend 206.0M linear FLOPs per token on the vocabulary projection. The <a href="https://github.com/wdlctc/chorus-grad/blob/main/src/heads.py#L1496-L1507">gate</a> adds elementwise work and no extra vocabulary matrix multiply. Across the whole model, the ten memory adapters add 17.69M linear FLOPs and the input residual adds 1.05M. That takes the total from 2.062B to 2.081B (<strong>+0.91%</strong>). These counts cover learned linear maps only. They exclude memory traffic, attention score and value products, and elementwise operations. Latency depends on the deployment.
     </div>
 
+    <div class="table-wrap">
+    <table aria-label="Training versus serving computation accounting across CHORUS-GRAD modules">
+        <thead>
+            <tr><th scope="col">Module</th><th scope="col">Training Role</th><th scope="col">Serving Status</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>Chorus-PLE</strong></td><td>Learn multi-granularity phrase memory</td><td>Retained (<em>O</em>(1) lookup, 7 short rows/token)</td></tr>
+            <tr><td><strong>Per-Layer Gate</strong></td><td>Context-dependent memory recall</td><td>Retained (odd-layer lightweight RMS gate)</td></tr>
+            <tr><td><strong>Gradient Scaling</strong></td><td>Dampen input gradient into shared <em>E</em></td><td><strong>0 cost</strong> (backward-only)</td></tr>
+            <tr><td><strong>Low-Rank Input Residual</strong></td><td>Decouple input reading from output scoring</td><td><strong>Foldable</strong> into <em>E</em><sub>in</sub> before serving</td></tr>
+            <tr><td><strong>Foldable Byte-CNN</strong></td><td>Share UTF-8 subword morphology</td><td><strong>Foldable</strong> into <em>E</em><sub>eff</sub> before serving (dropped at 8B)</td></tr>
+            <tr><td><strong>Generalized Sigsoftmax</strong></td><td>Nonlinear output probability &amp; gradient gate</td><td>Retained (elementwise ops, <strong>1.0&times;</strong> LM-head projection)</td></tr>
+        </tbody>
+    </table>
+    </div>
+
     <h2>4. Empirical Results &amp; Comparison Fairness</h2>
 
     <p>At 142M we can isolate the output gate or compare memory designs at similar storage budgets. For the larger runs we compare models with similar active compute and report the extra 250M&ndash;500M memory weights separately. The 1B dense baseline is a standard Transformer. The comparison with Engram comes from the smaller experiment.</p>
@@ -440,6 +456,8 @@
 
     <h2>5. Scaling Next to 8B (Open-Source FSDP Codebase)</h2>
     <p>Distilling our 142M&ndash;1B ablations, we open-sourced a clean, standalone 8B pretraining scaffold at <a href="https://github.com/wdlctc/chorus-grad-8b">github.com/wdlctc/chorus-grad-8b</a> implementing the leanest Pareto core:</p>
+    <img src="chorusgrad_arch.png" alt="Lean 8B CHORUS-GRAD End-to-End Architecture Blueprint">
+    <p class="caption">The lean 8B CHORUS-GRAD design: 1B-weight Chorus-PLE shared across 16 odd-indexed layers, Gradient-Scaled Residual Tying, and 2-scalar Generalized Sigsoftmax (dropping Byte-CNN and CP-bigram).</p>
     <ul>
         <li>The 8B design keeps a 1B-weight Chorus-PLE bank shared across 16 odd-indexed layers with eight RMS gate groups, Grad-Tied Residual and two-scalar Generalized Sigsoftmax. It drops the Byte-CNN and CP-bigram features. Active parameters rise by 0.45% with one vocabulary projection.</li>
         <li><strong>Chunked Memory-Efficient Sigsoftmax CE:</strong> avoids materializing <code>[B&middot;S, V]</code> FP32 logits at <code>V = 128k</code>, saving <strong>&gt;16 GB VRAM/GPU</strong> with exact forward/backward gradients.</li>
