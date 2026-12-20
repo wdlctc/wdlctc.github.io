@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Small Embedding Is All You Need: Sparse Models Deserve Smaller Vocabularies. Across 99 controlled models and 241.5+ EFLOPs on 8x NVIDIA B200, we show MoE vocabulary scaling is governed by active parameters (V*/d in 18x-32x), inverting the dense scaling prescription.">
+    <title>Small Embedding Is All You Need: Sparse Models Deserve Smaller Vocabularies</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        nav {
+            text-align: right;
+            margin-bottom: 18px;
+        }
+        nav a {
+            margin-left: 15px;
+            text-decoration: none;
+            color: #0066cc;
+        }
+        h1, h2, h3 { color: #2c3e50; text-wrap: balance; }
+        h1 { font-size: 1.85em; line-height: 1.3; }
+        code {
+            background-color: #f4f4f4;
+            padding: 2px 4px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+        pre {
+            background-color: #f4f4f4;
+            padding: 12px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 0.9em;
+        }
+        .result {
+            background-color: #e6f3ff;
+            border-left: 4px solid #3498db;
+            padding: 12px 14px;
+            margin: 14px 0;
+        }
+        .key-finding {
+            background-color: #eafaf1;
+            border-left: 4px solid #2ecc71;
+            padding: 12px 14px;
+            margin: 14px 0;
+        }
+        .warning {
+            background-color: #fdf2e9;
+            border-left: 4px solid #e67e22;
+            padding: 12px 14px;
+            margin: 14px 0;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 15px 0;
+            font-size: 0.90em;
+        }
+        .table-wrap { overflow-x: auto; }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 6px 10px;
+            text-align: left;
+        }
+        th { background-color: #f2f2f2; font-weight: bold; }
+        tr:nth-child(even) { background-color: #fafafa; }
+        img { max-width: 100%; height: auto; margin: 15px 0; border-radius: 4px; }
+        .caption { color: #666; font-size: 0.9em; margin-top: -8px; margin-bottom: 18px; }
+        .authors { color: #666; font-style: italic; margin-bottom: 16px; }
+        .links a {
+            display: inline-block;
+            margin-right: 16px;
+            text-decoration: none;
+            color: #0066cc;
+            font-weight: bold;
+        }
+        .links { margin-bottom: 24px; }
+        a { color: #065fae; }
+        [id] { scroll-margin-top: 1rem; }
+        .comparison th, .comparison td { vertical-align: top; }
+        .comparison th[scope="row"] { background: #f5f8fb; }
+        .comparison tr > :last-child { background: #edf7ff; }
+        .equation {
+            margin: 1em 0;
+            font: 1.12em/1.7 Georgia, serif;
+            text-align: center;
+        }
+        .equation span { display: inline-block; margin: 0 .6em; }
+        .cite {
+            text-decoration: none;
+            font-size: 0.88em;
+            vertical-align: baseline;
+        }
+        .vocab-demo {
+            margin: 1.3em 0;
+            padding: 14px;
+            border: 1px solid #c6d6e3;
+            border-radius: 6px;
+            color: #233e54;
+            font-variant-numeric: tabular-nums;
+        }
+        .vocab-demo form { margin: .8em 0; }
+        .vocab-demo label { font-size: .9em; }
+        .vocab-demo output { float: right; font-size: .9em; font-weight: bold; }
+        .vocab-demo input[type="range"] { width: 100%; margin: 2px 0 0; accent-color: #126ca6; }
+        .vocab-presets {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin: 8px 0 10px;
+        }
+        .vocab-demo button {
+            padding: 4px 9px;
+            font: inherit;
+            font-size: .82em;
+            color: #065fae;
+            border: 1px solid #b7cedf;
+            background: white;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .vocab-demo button:hover { background: #f0f7fc; }
+        .vocab-controls {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            align-items: center;
+        }
+        .vocab-demo table { table-layout: fixed; margin: 10px 0 6px; }
+        .vocab-demo th, .vocab-demo td { border: 0; padding: 6px; }
+        .vocab-demo thead th { background: white; line-height: 1.35; }
+        .vocab-demo td { text-align: right; }
+        .vocab-demo th[scope="row"] { width: 34%; text-align: left; font-weight: normal; color: #364e62; }
+        .vocab-demo td span { display: inline-block; min-width: 5.5em; font-weight: bold; }
+        .vocab-demo small { color: #475c6c; display: block; }
+        .vocab-demo meter {
+            width: calc(100% - 6.2em);
+            vertical-align: middle;
+            appearance: none;
+            height: .6em;
+            background: #e3ebf1;
+            border: 0;
+            border-radius: 2px;
+        }
+        .vocab-demo meter::-webkit-meter-bar { background: #e3ebf1; border: 0; border-radius: 2px; }
+        .vocab-demo meter::-webkit-meter-optimum-value { background: #1876ae; }
+        .vocab-demo meter::-webkit-meter-suboptimum-value { background: #d68910; }
+        .vocab-demo meter::-webkit-meter-even-less-good-value { background: #c0392b; }
+        .status-ok { color: #1d7a46; font-weight: bold; }
+        .status-warn { color: #b75c0c; font-weight: bold; }
+        .status-bad { color: #b02a20; font-weight: bold; }
+        .refs { padding-left: 22px; font-size: 0.92em; }
+        .refs li { margin-bottom: 6px; }
+        @media (max-width: 600px) {
+            body { padding: 14px; }
+            h1 { font-size: 1.55em; }
+            .vocab-controls { grid-template-columns: 1fr; gap: 10px; }
+            .vocab-demo meter { width: 100%; display: block; margin: 4px 0; }
+            .vocab-demo td { text-align: left; }
+            .equation { font-size: 1.0em; }
+            code, .links a, .caption { overflow-wrap: anywhere; }
+        }
+    </style>
+</head>
+<body>
+    <nav>
+        <a href="index.html">About</a>
+        <a href="research.html">Research</a>
+        <a href="blogs.html">Blogs</a>
+    </nav>
+
+    <h1>Small Embedding Is All You Need: Sparse Models Deserve Smaller Vocabularies</h1>
+
+    <p class="authors">Cheng Luo &mdash; December 2026</p>
+
+    <div class="links">
+        <a href="#theory">Lambert-W Law</a>
+        <a href="#calculator">Interactive Calculator</a>
+        <a href="#climbmix">ClimbMix 1-Epoch Results</a>
+        <a href="#fineweb">FineWeb-Edu Frontier</a>
+        <a href="#references">References</a>
+    </div>
+
+    <p>In NeurIPS 2024, Tao et al. established an influential scaling prescription for dense language models: <em>Larger Models Deserve Larger Vocabularies</em> <a class="cite" href="#ref-1">[1]</a>. In parallel, recent work by Wenhao Chai demonstrated that oversized tokenizers suffer significantly higher multi-epoch regret and overfitting in data-constrained regimes <a class="cite" href="#ref-3">[3]</a>. <strong>What happens in the streaming, strictly 1-epoch regime when the model itself is sparse?</strong></p>
+
+    <p>When total parameters and total training FLOPs are fixed, replacing dense capacity with routed Mixture-of-Experts (MoE) layers <strong>inverts the vocabulary scaling trade-off</strong>. In a dense Transformer, shrinking the vocabulary moves sparse embedding weights into dense layers (increasing FLOPs per token). In an MoE, shrinking the vocabulary moves sparse embedding weights one-for-one into sparse routed experts (keeping backbone FLOPs constant) while directly cutting the dense <code>6 d V</code> LM-head compute tax on every single token.</p>
+
+    <div class="result">
+        Across <strong>99 strictly controlled models</strong> spanning <strong>165&times; in scale</strong> (<code>6.4M &rarr; 1.05B</code>), <strong>3 corpora</strong> (WikiText-103, FineWeb-Edu <a class="cite" href="#ref-10">[10]</a>, and NVIDIA ClimbMix <a class="cite" href="#ref-11">[11]</a>), and <strong>241.5+ EFLOPs</strong> on an <code>8&times; NVIDIA B200</code> cluster, optimal MoE vocabulary size is governed by <em>active</em> parameters rather than <em>total</em> parameters, remaining tightly inside <strong><code>V*/d &isin; [18&times;, 32&times;]</code></strong> (a 10%&ndash;20% LM-head FLOP share). On strictly 1-epoch <code>1B</code> ClimbMix (<code>15.0 EFLOPs</code>), downsizing an MoE vocabulary from <code>128K &rarr; 32K</code> saves <strong>1.29&times; FLOPs</strong> and <strong>1.27&times; real GPU wall-clock time</strong> while beating the optimal <code>1B</code> Dense baseline by <strong>1.98&times; FLOPs</strong> and <strong>1.51&times; wall-clock time</strong>.
+    </div>
+
+    <h2>TL;DR</h2>
+    <div class="key-finding">
+        <ul style="margin:0; padding-left: 20px;">
+            <li><strong>2026 Industry Bifurcation:</strong> Auditing live late-2026 Hugging Face <code>config.json</code> files reveals that frontier flagships naturally cluster at <code>V/d = 18&times;&ndash;33&times;</code> (DeepSeek-V4-Pro <code>18.0&times;</code>, Kimi-K3.1-Pro <code>22.9&times;</code>, OLMoE <code>24.6&times;</code>), whereas 2026 SLMs and A3B/A4B light MoEs explode to <strong><code>70&times;&ndash;242.5&times;</code></strong> (<code>gpt-oss-20b</code> <code>69.8&times;</code>, <code>Gemma-4-26B-A4B</code> <code>93.1&times;</code>, <code>Qwen3.5/4-35B-A3B</code> <code>121.2&times;</code>, <code>Qwen3.5-0.8B</code> <code>242.5&times;</code>).</li>
+            <li><strong>Zero-Free-Parameter Theory:</strong> Maximizing UTF-8 bytes processed per FLOP yields the closed-form Lambert-<em>W</em> law <code>V*(ln(V*/V<sub>0</sub>) &minus; 1) = N<sub>act,eff</sub> / d</code>, which predicts empirical <code>1B</code> streaming MoE optima within <strong>5.6%&ndash;7.1%</strong> (<code>26.0K / 26.5K</code> vs. <code>28.1K</code>) with zero fitted parameters and proves flat BPE cannot compress below hidden size (<code>V* &gg; d</code>).</li>
+            <li><strong>Over-Tokenization Kills MoE&rsquo;s Wall-Clock Advantage:</strong> On strictly 1-epoch <code>300M</code> ClimbMix (<code>8.0 EFLOPs</code>, <code>24 TPP</code>), <code>300M-MoE-128K</code> (<code>0.8726 BPB</code>, <code>1,739 s</code>) actually <em>loses</em> in real wall-clock efficiency to <code>300M-Dense-64K</code> (<code>0.8755 BPB</code>, <code>1,455 s</code>). Shrinking the vocabulary to <code>32K</code> (<code>E = 6 &rarr; 12</code> experts) restores decisive dominance over both Dense (<strong>1.25&times; faster wall-clock</strong>) and <code>128K</code>-MoE (<strong>1.42&times; faster wall-clock</strong>).</li>
+            <li><strong>Untied Embeddings Shift Even Further Left:</strong> Doubling vocabulary parameter cost to <code>2 d V</code> shifts the <code>300M</code> MoE optimum from <code>32K</code> (tied) to <strong><code>16K</code> (untied)</strong>, widening the gap over untied <code>Dense-64K</code> to <code>&minus;0.0564 BPB</code>.</li>
+            <li><strong>Parallel Chinchilla Frontier &amp; Blackwell Systems Speedup:</strong> Across <code>0.35E &rarr; 1.00E &rarr; 6.00E</code> on FineWeb-Edu, optimal Vocab-to-MoE runs parallel to optimal Dense (<code>R<sup>2</sup> = 0.9996</code>) with a steady <strong>2.56&times;&ndash;2.59&times; compute multiplier</strong>. Using a mathematically exact, zero-atomic bijective-permutation <code>F.grouped_mm</code> engine on <code>8&times; B200</code> (<code>2.14 &rarr; 5.00 PFLOP/s</code>), this translates directly to <strong>1.51&times;&ndash;1.52&times; end-to-end wall-clock acceleration</strong>.</li>
+        </ul>
+    </div>
+
+    <h2 id="bifurcation">1. Motivation: The 2026 Vocabulary-to-Width Bifurcation</h2>
+    <p>When a lab trains a flagship frontier model and subsequently scales the family down into compact dense models or lightweight MoEs (e.g., A3B/A4B architectures), the tokenizer is almost never resized. Reusing a single <code>128K&ndash;262K</code> multilingual vocabulary simplifies distillation, speculative decoding, and serving infrastructure&mdash;but silently distorts the ratio between vocabulary size and hidden dimension, <code>V / d</code>.</p>
+
+    <p>We audited the official Hugging Face <code>config.json</code> specifications of late-2026 open-weight releases and plotted <code>V / d</code> across model tiers:</p>
+
+    <img src="smallemb_vd_audit.png" alt="Vocabulary-to-Hidden-Size Ratio (V/d) across late-2026 open-weight models">
+    <p class="caption">Figure 1: Live late-2026 Hugging Face <code>config.json</code> audit of <code>V / d</code>. Frontier flagships and OLMoE <a class="cite" href="#ref-12">[12]</a> converge inside our theoretically predicted <code>18&times;&ndash;33&times;</code> band, whereas 2026 SLMs and A3B/A4B light MoEs stretch to <code>70&times;&ndash;242.5&times;</code>.</p>
+
+    <p>The divergence is stark:</p>
+    <ul>
+        <li><strong>Frontier large-scale models cluster tightly inside <code>V / d &isin; [18&times;, 33&times;]</code>.</strong> Independent architectures converge to nearly the same ratio: DeepSeek-V4-Pro (<code>d=7168, V=129,280 &rArr; 18.0&times;</code>), Kimi-K3.1-Pro (<code>22.9&times;</code>), OLMoE-1B-7B <a class="cite" href="#ref-12">[12]</a> (<code>d=2048, V=50,304 &rArr; 24.6&times;</code>), Xiaomi MiMo-V2.6-Pro (<code>24.8&times;</code>), DeepSeek-V4.1-Flash and Z.ai GLM-5.3 (<code>25.2&times;</code>), ByteDance Seed-OSS-36B (<code>30.3&times;</code>), StepFun Step-5 (<code>31.5&times;</code>), and MiniMax-M3 (<code>32.6&times;</code>).</li>
+        <li><strong>2026 SLMs and lightweight MoEs suffer severe over-tokenization (<code>70&times;&ndash;242.5&times;</code>).</strong> Inheriting a frontier vocabulary at narrow hidden widths imposes a heavy parameter and compute tax: OpenAI <code>gpt-oss-20b</code> (A3.6B, untied, <code>V=201,088 &rArr; 69.8&times;</code>, devoting <code>1.16B</code> parameters solely to vocabulary), Google <code>Gemma-4-26B-A4B</code> (<code>93.1&times;</code>, 18.5% of active parameters in the LM head), <code>Qwen3.5-35B-A3B</code> and <code>Qwen4-35B-A3B</code> (untied, <code>V=248,320 &rArr; 121.2&times;</code>, <code>1.02B</code> untied vocabulary parameters), <code>Gemma-4-E2B</code> (<code>170.7&times;</code>), and <code>Qwen3.5-0.8B</code> (<code>242.5&times;</code>, where the embedding table alone accounts for 32% of all parameters).</li>
+    </ul>
+
+    <p>Below we formalize why this asymmetry hurts sparse MoE models far more severely than dense models, derive a zero-free-parameter scaling law that explains the <code>18&times;&ndash;32&times;</code> frontier cluster from first principles, and quantify the exact cost on <code>8&times; NVIDIA B200</code>.</p>
+
+    <h2 id="theory">2. Theory: Sparse-for-Sparse and the Lambert-<em>W</em> Vocabulary Law</h2>
+
+    <h3>2.1 Why Dense and MoE Vocabulary Scaling Invert</h3>
+    <p>The vocabulary matrix plays two asymmetric roles in an autoregressive Transformer. On input, <code>E &isin; R<sup>V &times; d</sup></code> is a sparse row lookup costing zero GEMM FLOPs. On output, the LM head <code>W<sub>head</sub> &isin; R<sup>d &times; V</sup></code> is a dense matrix multiply evaluated on <em>every</em> token, consuming <code>6 d V</code> training FLOPs per token (forward plus backward).</p>
+
+    <p>Fix total parameter budget <code>N<sub>total</sub></code> and total training compute <code>C</code>, with hidden width <code>d</code>, depth <code>L</code>, and weight-tying factor <code>m &isin; {1, 2}</code> (<code>m=1</code> tied, <code>m=2</code> untied) so vocabulary parameters equal <code>m d V</code>. Let <code>F(V)</code> denote lossless tokenizer fertility (UTF-8 bytes per token) and <code>N<sub>act,eff</sub> = N<sub>act</sub> + 2 L T d</code> denote effective active backbone parameters including attention. Under fixed compute <code>C</code>, the total volume of raw text (in bytes) seen during training is:</p>
+
+    <div class="equation">
+        <span>Bytes(<var>V</var>) = <var>C</var> &middot; <var>F</var>(<var>V</var>) / [ 6 ( <var>N</var><sub>act,eff</sub>(<var>V</var>) + <var>d</var><var>V</var> ) ]</span>
+    </div>
+
+    <p>Shrinking <code>V</code> frees <code>m d &Delta;V</code> sparse parameters, producing opposite compute-parameter coupling in Dense versus MoE architectures:</p>
+
+    <div class="table-wrap">
+    <table class="comparison" aria-label="Comparison of vocabulary reallocation in Dense versus MoE Transformers">
+        <thead>
+            <tr><th scope="col">Dimension</th><th scope="col">Dense Transformer (Sparse-for-Dense)</th><th scope="col">MoE Transformer (Sparse-for-Sparse)</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <th scope="row">Where freed <code>m d &Delta;V</code> params go</th>
+                <td>Dense FFN/attention layers &rarr; <code>N<sub>act</sub></code> <strong>increases</strong></td>
+                <td>Routed FFN experts <code>E</code> (1:1) &rarr; <code>N<sub>act</sub></code> stays <strong>strictly constant</strong></td>
+            </tr>
+            <tr>
+                <th scope="row">Per-token FLOPs <code>6(N<sub>act</sub> + d V)</code></th>
+                <td>Tied: invariant (<code>= 6 N<sub>total</sub></code>). Untied: <strong>increases</strong> (<code>6(N<sub>total</sub> &minus; d V)</code>)</td>
+                <td><strong>Strictly drops</strong> by <code>6 d &Delta;V</code> per token (cutting a 33%&ndash;50% LM-head tax)</td>
+            </tr>
+            <tr>
+                <th scope="row">Total raw bytes seen at iso-FLOP</th>
+                <td>Monotonically decreases with smaller <code>V</code> (lower fertility <code>F(V)</code>)</td>
+                <td><strong>Rises to a sharp interior peak</strong> where LM-head savings beat fertility loss</td>
+            </tr>
+            <tr>
+                <th scope="row">Resulting scaling exponent</th>
+                <td><code>V*<sub>Dense</sub> &prop; N<sup>0.83</sup></code> (Tao et al. <a class="cite" href="#ref-1">[1]</a>)</td>
+                <td><strong><code>V*<sub>MoE</sub> &prop; N<sup>0.20&ndash;0.28</sup></code></strong>, governed by <code>N<sub>act</sub></code>, not <code>N<sub>total</sub></code></td>
+            </tr>
+        </tbody>
+    </table>
+    </div>
+
+    <h3>2.2 The Zero-Free-Parameter Lambert-<em>W</em> Active-Parameter Law</h3>
+    <p>Because <code>N<sub>act,eff</sub></code> is invariant to <code>V</code> in a Sparse-for-Sparse MoE, maximizing UTF-8 bytes processed per FLOP gives a zero-free-parameter optimality condition:</p>
+    <div class="equation">
+        <span><var>V</var>*<sub>BPF</sub> = argmax<sub><var>V</var></sub> [ <var>F</var>(<var>V</var>) / (<var>N</var><sub>act,eff</sub> + <var>d</var><var>V</var>) ]</span>
+    </div>
+    <p>Across real Byte-Level BPE tokenizers, corpus fertility closely follows a logarithmic law <code>F(V) &approx; &gamma; ln(V / V<sub>0</sub>)</code> (on FineWeb-Edu, <code>&gamma; = 0.421</code>, <code>V<sub>0</sub> = 0.897</code>, <code>R<sup>2</sup> = 0.955</code>). Differentiating with respect to <code>V</code> cancels the corpus slope <code>&gamma;</code> identically and yields a closed-form transcendental equation solved by the principal Lambert-<em>W</em> branch <code>W<sub>0</sub></code>:</p>
+    <div class="equation">
+        <span><var>V</var>* ( ln(<var>V</var>*/<var>V</var><sub>0</sub>) &minus; 1 ) = <var>N</var><sub>act,eff</sub> / <var>d</var></span>
+        <span>&hArr;</span>
+        <span><var>V</var>* = (<var>N</var><sub>act,eff</sub> / <var>d</var>) / <var>W</var><sub>0</sub>( <var>N</var><sub>act,eff</sub> / (<var>e</var> <var>d</var> <var>V</var><sub>0</sub>) )</span>
+    </div>
+
+    <p>Four falsifiable consequences follow directly from this equation:</p>
+    <ol>
+        <li><strong>Why <code>V*<sub>MoE</sub> / d</code> is an approximate invariant in <code>[18&times;, 32&times;]</code>:</strong> Standard Transformers satisfy <code>N<sub>act</sub> &approx; 10&ndash;12 L d<sup>2</sup></code>. Dividing both sides by <code>d</code> gives <code>V* / d &approx; (10&ndash;12) L / (ln(V*/V<sub>0</sub>) &minus; 1) &approx; (1.2&ndash;2.0) L</code>, which remains naturally centered around <code>18&times;&ndash;32&times;</code> across typical model depths&mdash;explaining the frontier cluster in Figure 1 from first principles.</li>
+        <li><strong>Flat BPE has a physical floor (<code>V* &gg; d</code>):</strong> You cannot compress a standard flat-softmax BPE vocabulary below hidden size <code>d</code>. Below <code>8K</code>, sequence-length inflation (<code>1 / F(V)</code>) multiplies backbone FLOPs faster than the LM head saves them.</li>
+        <li><strong>Universal 10%&ndash;20% LM-head FLOP sweet spot:</strong> At the theoretical peak, the LM-head FLOP share satisfies <code>&rho;<sub>head</sub>* = d V* / (N<sub>act,eff</sub> + d V*) = 1 / ln(V*/V<sub>0</sub>) &approx; 9%&ndash;12%</code>, nudging up to <code>10%&ndash;20%</code> when accounting for word-level semantic compression at high TPP. Any model with <code>&rho;<sub>head</sub> &gt; 25%</code> is systematically over-tokenized.</li>
+        <li><strong>Untied embeddings (<code>m = 2</code>) shift <code>V*<sub>MoE</sub></code> strictly left:</strong> Doubling vocabulary storage to <code>2 d V</code> drains routed expert capacity <code>E(V)</code> twice as fast as <code>V</code> grows, pushing the compute-optimal minimum to a smaller vocabulary.</li>
+    </ol>
+
+    <figure class="vocab-demo" id="calculator">
+        <figcaption><strong>Interactive Lambert-<em>W</em> Vocabulary Diagnostic</strong><br>Inspect the theoretical Bytes/FLOP optimum <code>V*<sub>BPF</sub></code> (using FineWeb/ClimbMix BPE fertility <code>V<sub>0</sub> = 0.897</code>), the empirical <code>18d&ndash;32d</code> band, and LM-head FLOP share <code>&rho;<sub>head</sub></code>. <span hidden>Pick a 2026 model preset or adjust sliders.</span></figcaption>
+        <div class="vocab-presets" hidden>
+            <button type="button" data-nact="381" data-d="1536" data-v="32">Our 1B-MoE-32K</button>
+            <button type="button" data-nact="381" data-d="1536" data-v="128">Our 1B-MoE-128K</button>
+            <button type="button" data-nact="2600" data-d="2048" data-v="248">Qwen3.5-35B-A3B</button>
+            <button type="button" data-nact="3000" data-d="2880" data-v="201">gpt-oss-20b</button>
+            <button type="button" data-nact="37000" data-d="7168" data-v="129">DeepSeek-V4-Pro</button>
+        </div>
+        <form hidden>
+            <div class="vocab-controls">
+                <div>
+                    <label for="calc-nact">Active backbone <var>N</var><sub>act,eff</sub></label>
+                    <output for="calc-nact">381M</output>
+                    <input type="range" id="calc-nact" min="1.7" max="4.6" step="0.01" value="2.581">
+                </div>
+                <div>
+                    <label for="calc-d">Hidden width <var>d</var></label>
+                    <output for="calc-d">1536</output>
+                    <input type="range" id="calc-d" min="512" max="8192" step="128" value="1536">
+                </div>
+                <div>
+                    <label for="calc-v">Candidate vocab <var>V</var></label>
+                    <output for="calc-v">32K</output>
+                    <input type="range" id="calc-v" min="4" max="262" step="2" value="32">
+                </div>
+            </div>
+        </form>
+        <table aria-label="Calculated Lambert-W optimal vocabulary and LM-head compute diagnostics">
+            <tbody>
+                <tr>
+                    <th scope="row">Candidate <code>V / d</code> ratio</th>
+                    <td><meter id="m-vd" aria-hidden="true" min="0" max="150" low="35" high="65" optimum="25" value="20.8"></meter><span id="o-vd">20.8&times;</span></td>
+                </tr>
+                <tr>
+                    <th scope="row">LM-head FLOP share <code>&rho;<sub>head</sub></code></th>
+                    <td><meter id="m-rho" aria-hidden="true" min="0" max="50" low="20" high="25" optimum="14" value="11.4"></meter><span id="o-rho">11.4%</span></td>
+                </tr>
+                <tr>
+                    <th scope="row">Lambert-<em>W</em> <code>V*<sub>BPF</sub></code> / Empirical band</th>
+                    <td><span id="o-vstar" style="min-width:auto; font-weight:bold;">26.6K</span> <span id="o-band" style="min-width:auto; font-weight:normal; color:#475c6c;">(18d&ndash;32d: 28K&ndash;49K)</span></td>
+                </tr>
+                <tr>
+                    <th scope="row">Allocation diagnosis</th>
+                    <td style="text-align:right;"><span id="o-diag" class="status-ok" style="min-width:auto;">Optimal band (10%&ndash;20% head FLOPs, V/d &le; 35&times;)</span></td>
+                </tr>
+            </tbody>
+        </table>
+        <small>Note: <code>N<sub>act,eff</sub></code> slider uses a log<sub>10</sub> scale (50M&ndash;40B). At frontier widths (<code>d &ge; 5120</code>), BPE fertility saturates near <code>128K&ndash;200K</code>, so the empirical <code>18d&ndash;32d</code> band governs the practical ceiling.</small>
+    </figure>
+    <script>
+        (() => {
+            const box = document.getElementById('calculator');
+            const form = box.querySelector('form');
+            const presets = box.querySelector('.vocab-presets');
+            const slN = document.getElementById('calc-nact');
+            const slD = document.getElementById('calc-d');
+            const slV = document.getElementById('calc-v');
+            const [outN, outD, outV] = form.querySelectorAll('output');
+            const mVd = document.getElementById('m-vd');
+            const oVd = document.getElementById('o-vd');
+            const mRho = document.getElementById('m-rho');
+            const oRho = document.getElementById('o-rho');
+            const oVstar = document.getElementById('o-vstar');
+            const oBand = document.getElementById('o-band');
+            const oDiag = document.getElementById('o-diag');
+
+            function lambertW0(x) {
+                let w = x > 1 ? Math.log(x) - Math.log(Math.log(x) + 1) : x;
+                for (let i = 0; i < 12; i++) {
+                    const ew = Math.exp(w);
+                    const f = w * ew - x;
+                    w -= f / (ew * (w + 1) - (w + 2) * f / (2 * w + 2));
+                }
+                return w;
+            }
+            function fmtParams(m) {
+                return m >= 1000 ? (m / 1000).toFixed(1) + 'B' : Math.round(m) + 'M';
+            }
+            function fmtVocab(v) {
+                return v >= 1000 ? (v / 1000).toFixed(1) + 'K' : Math.round(v).toString();
+            }
+            function update() {
+                const nActM = Math.pow(10, slN.valueAsNumber);
+                const d = slD.valueAsNumber;
+                const vK = slV.valueAsNumber;
+                const nAct = nActM * 1e6;
+                const v = vK * 1e3;
+
+                outN.value = fmtParams(nActM);
+                outD.value = d.toString();
+                outV.value = vK + 'K';
+
+                const vd = v / d;
+                const headParams = d * v;
+                const rho = 100 * headParams / (nAct + headParams);
+                const V0 = 0.897;
+                const A = nAct / d;
+                const vStar = A / lambertW0(A / (Math.E * V0));
+
+                mVd.value = Math.min(vd, 150);
+                oVd.textContent = vd.toFixed(1) + '×';
+                mRho.value = Math.min(rho, 50);
+                oRho.textContent = rho.toFixed(1) + '%';
+                oVstar.textContent = fmtVocab(vStar);
+                oBand.textContent = `(18d–32d: ${fmtVocab(18 * d)}–${fmtVocab(32 * d)})`;
+
+                if (rho > 25 || vd > 65) {
+                    oDiag.className = 'status-bad';
+                    oDiag.textContent = 'Over-tokenized — shrink V & reallocate to MoE experts';
+                } else if (vd < 12) {
+                    oDiag.className = 'status-warn';
+                    oDiag.textContent = 'Under-tokenized — sequence inflation hurts backbone FLOPs';
+                } else if (rho > 20 || vd > 38) {
+                    oDiag.className = 'status-warn';
+                    oDiag.textContent = 'Mildly vocabulary-heavy — consider downsizing for MoE';
+                } else {
+                    oDiag.className = 'status-ok';
+                    oDiag.textContent = 'Compute-optimal band (healthy LM-head share & V/d)';
+                }
+            }
+            for (const btn of presets.querySelectorAll('button')) {
+                btn.addEventListener('click', () => {
+                    slN.value = Math.log10(Number(btn.dataset.nact)).toFixed(3);
+                    slD.value = btn.dataset.d;
+                    slV.value = btn.dataset.v;
+                    update();
+                });
+            }
+            form.addEventListener('input', update);
+            presets.hidden = false;
+            form.hidden = false;
+            box.querySelector('figcaption span').hidden = false;
+            update();
+        })();
+    </script>
+
+    <h3>2.3 Positioning Relative to Prior Literature</h3>
+    <div class="table-wrap">
+    <table aria-label="Positioning relative to prior vocabulary scaling and architecture literature">
+        <thead>
+            <tr><th scope="col">Research Thread</th><th scope="col">Key Prior Work</th><th scope="col">Setting</th><th scope="col">Relationship to This Study</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Dense Vocabulary Scaling</strong></td>
+                <td>Tao et al. (NeurIPS 2024) <a class="cite" href="#ref-1">[1]</a>; Takase et al. (2024) <a class="cite" href="#ref-2">[2]</a></td>
+                <td>Dense Transformers, iso-FLOP</td>
+                <td>Establishes <code>V*<sub>Dense</sub> &prop; N<sup>0.83</sup></code>. We prove MoE inverts the coupling, collapsing the exponent to <code>&approx; 0.20&ndash;0.28</code> and anchoring <code>V*</code> to active parameters.</td>
+            </tr>
+            <tr>
+                <td><strong>Over-Tokenization</strong></td>
+                <td>Huang et al. (ICML 2025, ByteDance Seed) <a class="cite" href="#ref-4">[4]</a></td>
+                <td>Unconstrained total memory; 100&times; input N-gram table</td>
+                <td>Treats extra sparse input memory as free. Under fixed total parameters/memory, spending sparse budget on routed experts outperforms vocabulary growth and cuts output LM-head FLOPs.</td>
+            </tr>
+            <tr>
+                <td><strong>Multi-Epoch Overfitting</strong></td>
+                <td>Chai (2026) <a class="cite" href="#ref-3">[3]</a>; Muennighoff et al. (NeurIPS 2023) <a class="cite" href="#ref-6">[6]</a></td>
+                <td>Data-constrained, multi-epoch training</td>
+                <td>Shows large vocabularies suffer higher multi-epoch regret. We show MoE still decisively favors smaller vocabularies even in strictly 1-epoch, zero-repetition streaming regimes.</td>
+            </tr>
+            <tr>
+                <td><strong>Tokenizer-Free Models</strong></td>
+                <td>Pagnoni et al. (BLT, 2024) <a class="cite" href="#ref-8">[8]</a>; Hwang et al. (H-Net, 2025) <a class="cite" href="#ref-9">[9]</a></td>
+                <td>Raw bytes (<code>V=256</code>) + dynamic patching</td>
+                <td>Decouples backbone cadence from byte granularity to break the flat-BPE <code>V &gg; d</code> floor; orthogonal to our law governing standard BPE-MoE models.</td>
+            </tr>
+        </tbody>
+    </table>
+    </div>
+
+    <h2 id="protocol">3. Experimental Protocol &amp; Blackwell B200 Systems Optimization</h2>
+
+    <h3>3.1 Five Strict Controls Across All 99 Models</h3>
+    <p>Extending the compute-optimal framework of Hoffmann et al. <a class="cite" href="#ref-5">[5]</a> and fine-grained MoE scaling of Ludziejewski et al. <a class="cite" href="#ref-7">[7]</a>, every run adheres to five invariants:</p>
+    <ol>
+        <li><strong>Lossless Shared-Byte BPB:</strong> Every tokenizer (<code>4K&ndash;128K</code>) is a lossless Byte-Level BPE verified via round-trip assertions. Evaluation runs over identical held-out UTF-8 byte streams (<code>20,000,161</code> bytes on FineWeb-Edu; <code>25,000,543</code> bytes on ClimbMix), reporting exact Bits-per-Byte <code>BPB = L<sub>tok</sub> / (ln 2 &middot; F<sub>val</sub>(V))</code>.</li>
+        <li><strong>Equal-Byte Context Window:</strong> Sequence length scales inversely with fertility (<code>T(V) &isin; [832, 1216]</code>) so every model sees the same <code>&approx; 4.0 KB</code> of raw text per sequence.</li>
+        <li><strong>Iso-Total-Params &amp; Constant MoE Active Backbone:</strong> Within each scale (<code>100M &approx; 114M</code>, <code>300M &approx; 322M</code>, <code>1B &approx; 1.05B</code>), total parameters match within <code>&lt; 2%</code> while MoE active parameters (1 shared + Top-2 routed experts) remain strictly identical across vocabularies.</li>
+        <li><strong>Exact Iso-FLOPs Including the LM Head:</strong> Training steps are computed from exact analytical step FLOPs <code>6 B T (N<sub>act</sub> + 2 L T d + d V)</code>.</li>
+        <li><strong>Strictly 1-Epoch Streaming (ClimbMix):</strong> Our <code>40.33 GB</code> shuffled ClimbMix corpus provides <code>8.3B&ndash;11.6B</code> unique tokens, keeping every ClimbMix model strictly below <code>0.92 epoch</code> with zero token repetition.</li>
+    </ol>
+
+    <h3>3.2 Making MoE Fast in Wall-Clock Time: Zero-Atomic <code>F.grouped_mm</code> on <code>8&times; B200</code></h3>
+    <p>Theoretical FLOP savings only matter if MoE runs fast on real GPUs. Our initial capacity-padded <code>torch.bmm</code> implementation (<code>cap_factor=1.6</code>, <code>MB=8, GA=4</code>) achieved only <code>2.14 PFLOP/s</code> (11.9% MFU) on <code>8&times; NVIDIA B200</code> (<code>183 GB</code> HBM3e per GPU)&mdash;roughly half of Dense throughput (<code>4.23 PFLOP/s</code>).</p>
+
+    <p>Operator profiling exposed two main bottlenecks: 60% wasted padding FLOPs in capacity-padded <code>bmm</code>, and contended global BF16 atomic <code>index_add_</code> calls (<code>&approx; 1.5 ms/layer</code>) triggered in backward <code>index_select</code> over duplicated top-<em>K</em> token indices. Complementing block-sparse MoE kernels such as MegaBlocks <a class="cite" href="#ref-13">[13]</a>, we implemented a mathematically exact Blackwell engine:</p>
+
+    <ul>
+        <li><strong>Zero-Atomic Bijective Permutation + Native <code>F.grouped_mm</code>:</strong> We replaced padded <code>bmm</code> with PyTorch 2.13 native CUTLASS <code>F.grouped_mm</code> over fused expert weights <code>W<sub>13</sub> &isin; R<sup>E &times; d &times; 2 d<sub>exp</sub></sup></code>, graph-break-free <code>scatter_add_</code> load counts, and <code>int32</code> radix sorting. Two custom bijective autograd ops (<code>ZeroAtomicGather</code> and <code>ZeroAtomicWeightedCombine</code>) eliminate every global atomic in backward, lifting single-GPU MoE FFN throughput from <code>239.5 &rarr; 699.0 TFLOP/s</code> (<strong>2.92&times;</strong>) with exact <code>0.0</code> numerical discrepancy against a reference loop.</li>
+        <li><strong>Full-Stack Memory &amp; DDP Tuning:</strong> Casting the residual stream to BF16 (fixing implicit FP32 propagation from <code>nn.Embedding</code> under autocast), native <code>F.rms_norm</code>, fused SwiGLU projections, scaling micro-batches to <code>MB=32/64, GA=1</code> with <code>DDP.no_sync()</code> and BF16 gradient compression, double-buffered pinned-memory prefetching, and retaining Inductor-compiled full LM-head cross-entropy (<code>1,118 TFLOP/s</code> per GPU on 183 GB HBM3e, <code>1.7&times;</code> faster than chunked CE).</li>
+    </ul>
+
+    <div class="result">
+        <strong>End-to-end <code>8&times; B200</code> throughput speedup:</strong> <code>1B-MoE-32K</code> jumps from <code>2.14 &rarr; 4.40 PFLOP/s</code> (<code>MB=32</code> sustained) and <code>5.00 PFLOP/s</code> (<code>MB=64</code>, <strong>2.34&times;</strong>); <code>1B-MoE-128K</code> reaches <code>5.03 PFLOP/s</code> sustained over 15E (<strong>1.91&times;</strong>); and <code>1B-Dense-64K</code> rises from <code>4.23 &rarr; 6.29&ndash;6.59 PFLOP/s</code> (35.0%&ndash;36.6% MFU, <strong>1.56&times;</strong>).
+    </div>
+
+    <h2 id="climbmix">4. Empirical Results: 99 Models, 241.5+ EFLOPs</h2>
+
+    <h3>4.1 Strictly 1-Epoch High-TPP Validation on NVIDIA ClimbMix (25 Models, 170 EFLOPs)</h3>
+    <p>A critical stress test for small MoE vocabularies is whether curated high-quality corpora at high token-per-parameter ratios (<code>12&ndash;37 TPP</code>, zero repetition) push optimal MoE vocabularies back toward <code>128K</code>. We ran a full 3-scale sweep across <code>100M</code>, <code>300M</code>, and <code>1B</code> on <code>40.33 GB</code> of shuffled NVIDIA ClimbMix <a class="cite" href="#ref-11">[11]</a>:</p>
+
+    <img src="smallemb_climbmix_hero.png" alt="NVIDIA ClimbMix strictly-1-epoch 3-scale U-curves and 1B wall-clock race">
+    <p class="caption">Figure 2: Strictly 1-epoch (<code>Ep &le; 0.92</code>) high-TPP validation on NVIDIA ClimbMix across <code>100M</code> (<code>1.5E</code>), <code>300M</code> (<code>8.0E</code>), and <code>1B</code> (<code>15.0E</code>), plus the end-to-end <code>8&times; B200</code> wall-clock race at <code>1B</code>. Across a <code>10&times;</code> parameter span, <code>V*<sub>MoE</sub> / d</code> remains locked inside <code>25.0&times;&ndash;31.8&times;</code>.</p>
+
+    <div class="table-wrap">
+    <table aria-label="Strictly 1-epoch NVIDIA ClimbMix results across 100M, 300M, and 1B scales">
+        <thead>
+            <tr>
+                <th scope="col">ClimbMix Scale &amp; Budget</th>
+                <th scope="col">Optimal MoE</th>
+                <th scope="col">Continuous <code>V*<sub>MoE</sub></code> (<code>V*/d</code>)</th>
+                <th scope="col">Best MoE BPB</th>
+                <th scope="col">Max-<em>V</em> MoE BPB</th>
+                <th scope="col">Best Dense BPB</th>
+                <th scope="col">Direct Parity Savings (<code>8&times; B200</code>)</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>100M</strong> (<code>1.5E</code>, 18&ndash;37 TPP)</td>
+                <td><strong><code>16K</code></strong> (<code>E=11</code>)</td>
+                <td><code>20.7K</code> (<strong>26.9&times;</strong>)</td>
+                <td><strong><code>0.9496</code></strong></td>
+                <td><code>0.9606</code> (<code>64K</code>)</td>
+                <td><code>0.9699</code> (<code>32K</code>)</td>
+                <td><strong>1.48&times;</strong> fewer FLOPs vs. Dense</td>
+            </tr>
+            <tr>
+                <td><strong>300M</strong> (<code>8.0E</code>, 12&ndash;28 TPP)</td>
+                <td><strong><code>32K</code></strong> (<code>E=12</code>)</td>
+                <td><code>32.6K</code> (<strong>31.8&times;</strong>)</td>
+                <td><strong><code>0.8513</code></strong></td>
+                <td><code>0.8726</code> (<code>128K</code>)</td>
+                <td><code>0.8755</code> (<code>64K</code>)</td>
+                <td>vs. Dense: <strong>1.25&times; wall</strong> (1.62&times; FLOPs)<br>vs. 128K-MoE: <strong>1.42&times; wall</strong> (1.55&times; FLOPs)</td>
+            </tr>
+            <tr>
+                <td><strong>1B</strong> (<code>15.0E</code>, 11&ndash;15 TPP<sub>act</sub>)</td>
+                <td><strong><code>32K</code></strong> (<code>E=15</code>)</td>
+                <td><code>38.4K</code> (<strong>25.0&times;</strong>)</td>
+                <td><strong><code>0.8262</code></strong></td>
+                <td><code>0.8382</code> (<code>128K</code>)</td>
+                <td><code>0.8701</code> (<code>64K</code>)</td>
+                <td>vs. Dense: <strong>1.51&times; wall</strong> (1.98&times; FLOPs)<br>vs. 128K-MoE: <strong>1.27&times; wall</strong> (1.29&times; FLOPs)</td>
+            </tr>
+        </tbody>
+    </table>
+    </div>
+
+    <div class="warning">
+        <strong>Over-Tokenization Erases MoE&rsquo;s Real Wall-Clock Advantage:</strong> At <code>300M</code> (<code>8.0 EFLOPs</code>, <code>24 TPP</code>), pairing MoE with a <code>128K</code> vocabulary (<code>300M-MoE-128K</code>: <code>0.8726 BPB</code> in <code>1,739 s</code>) actually runs <em>slower</em> in wall-clock efficiency than the optimal <code>300M-Dense-64K</code> baseline (<code>0.8755 BPB</code> in <code>1,455 s</code>). Downsizing the vocabulary to <code>32K</code> (freeing budget for <code>E = 6 &rarr; 12</code> experts) flips the result completely: <code>300M-MoE-32K</code> crosses Dense parity in <code>1,163 s</code> and beats <code>128K</code>-MoE in <code>1,223 s</code>.
+    </div>
+
+    <p>At <code>1B</code> (<code>15.0 EFLOPs</code>), <code>1B-MoE-32K</code> (<code>4.97 PFLOP/s</code> sustained, <code>0.8262 BPB</code>) reaches parity with <code>1B-Dense-64K</code>&rsquo;s full <code>15.0E</code> endpoint (<code>0.8701 BPB</code> at <code>2,385 s</code>) in just <code>7.57 EFLOPs</code> and <code>1,576 s</code>&mdash;saving nearly half the compute (<strong>1.98&times;</strong>) and a third of the GPU hours (<strong>1.51&times;</strong>). Changing nothing except shrinking the MoE vocabulary from <code>128K &rarr; 32K</code> saves <strong>1.29&times; FLOPs</strong> and <strong>1.27&times; wall-clock time</strong> (<code>2,352 s</code> vs. <code>2,980 s</code>). Across all three ClimbMix scales, the empirical MoE law fits <code>V*<sub>MoE</sub> = 131.8 &middot; N<sub>total</sub><sup>0.276</sup></code> (<code>R<sup>2</sup> = 0.916</code>).</p>
+
+    <h3 id="fineweb">4.2 FineWeb-Edu Scaling, Untied Left-Shift &amp; Monotonic Chinchilla Frontier (43 Models)</h3>
+    <p>Our FineWeb-Edu <a class="cite" href="#ref-10">[10]</a> sweeps (<code>100M / 300M / 1B</code>, 43 models) and WikiText-103 pilot (<code>6.4M / 18.2M / 54.5M</code>, 31 models) verify the remaining predictions of the Lambert-<em>W</em> law:</p>
+
+    <img src="smallemb_chinchilla_frontier.png" alt="FineWeb-Edu monotonic Chinchilla frontier across 0.35E, 1.00E, and 6.00E">
+    <p class="caption">Figure 3: Monotonic Chinchilla compute frontier on FineWeb-Edu (<code>0.35E &rarr; 1.00E &rarr; 6.00E</code>). Optimal Dense (<code>R<sup>2</sup> = 0.9923</code>) and optimal Vocab-to-MoE (<code>R<sup>2</sup> = 0.9996</code>) run nearly parallel with a steady <strong>2.56&times;&ndash;2.59&times; compute multiplier</strong>.</p>
+
+    <img src="smallemb_opt_ablations.png" alt="B200 throughput optimization, 300M untied left-shift, and 1B 6E wall-clock comparison">
+    <p class="caption">Figure 4: (a) End-to-end <code>8&times; B200</code> throughput speedup from our zero-atomic <code>F.grouped_mm</code> engine; (b) <code>300M</code> untied ablation confirming the predicted left-shift from <code>32K &rarr; 16K</code>; (c) <code>1B</code> Full-Chinchilla (<code>6.0E</code>) wall-clock parity race (<code>698 s</code> vs. <code>1,058 s</code>, <strong>1.52&times;</strong>).</p>
+
+    <ul>
+        <li><strong>Zero-Free-Parameter Convergence:</strong> At <code>1B</code> streaming (<code>2.0 EFLOPs</code>, <code>&lt; 1 epoch</code>), the zero-parameter Bytes/FLOP peak (<code>26.0K</code>) and closed-form Lambert-<em>W</em> prediction (<code>26.5K</code>) match the empirical minimum (<code>28.1K</code>) within <strong>5.6%&ndash;7.1%</strong>.</li>
+        <li><strong>Untied Left-Shift Confirmed:</strong> Untying embeddings at <code>300M</code> (<code>1.0 EFLOP</code>) shifts <code>V*<sub>MoE</sub></code> left from <code>32K</code> tied (<code>25.6K</code> continuous) to <strong><code>16K</code> untied</strong> (<code>20.7K</code> continuous, <code>1.0828 BPB</code>), beating optimal untied <code>Dense-64K</code> (<code>1.1392 BPB</code>) by <code>&minus;0.0564 BPB</code>.</li>
+        <li><strong>Cross-Scale Dominance &amp; Parallel Frontier:</strong> On FineWeb-Edu, <code>300M-MoE-32K</code> (<code>1.0E</code>, <code>1.0464 BPB</code>) outperforms <code>1B-MoE-128K</code> (<code>2.0E</code>, <code>1.0603 BPB</code>) outright using <strong>3.2&times; fewer parameters</strong> and <strong>2.0&times; less compute</strong>. Across the monotonic Chinchilla frontier (<code>0.35E &rarr; 1.00E &rarr; 6.00E</code>), optimal Dense (<code>BPB = 10.357 &middot; C<sup>&minus;0.0541</sup></code>, <code>R<sup>2</sup> = 0.9923</code>) and optimal Vocab-to-MoE (<code>BPB = 10.290 &middot; C<sup>&minus;0.0551</sup></code>, <code>R<sup>2</sup> = 0.9996</code>) maintain a steady <strong>2.56&times;&ndash;2.59&times;</strong> effective compute advantage (<code>1.52&times;</code> faster real wall-clock at <code>1B 6.0E</code>: <code>698 s</code> vs. <code>1,058 s</code>).</li>
+    </ul>
+
+    <h2 id="guidelines">5. Practical Guidelines &amp; Limitations</h2>
+    <p>For practitioners sizing vocabularies for new SLMs and sparse MoE models under fixed parameter and compute budgets, our results distill into three quantitative rules:</p>
+    <ol>
+        <li><strong>Target <code>V / d &isin; [18&times;, 32&times;]</code> for English/code-primary MoEs</strong> (expanding gently by <code>&approx; 1.5&times;</code> to <code>30&times;&ndash;45&times;</code> for balanced multilingual/CJK mixtures).</li>
+        <li><strong>Enforce a 25% ceiling on LM-head FLOP share (<code>&rho;<sub>head</sub> = d V / (N<sub>act</sub> + d V)</code>).</strong> Compute-optimal models sit in <code>10%&ndash;20%</code>. Crossing 25%&mdash;especially with untied weights&mdash;signals systematic over-tokenization.</li>
+        <li><strong>Scale-Specific Recommendations:</strong>
+            <ul>
+                <li><code>500M&ndash;1B</code> MoE (<code>150M&ndash;380M</code> active): <strong><code>24K&ndash;32K</code></strong> (multilingual <code>48K</code>).</li>
+                <li><code>3B</code> MoE (<code>800M</code> active): <strong><code>32K&ndash;48K</code></strong> (multilingual <code>64K</code>).</li>
+                <li><code>16B&ndash;35B</code> Light MoE (<code>2.5B&ndash;4B</code> active, A3B/A4B tier): <strong><code>48K&ndash;64K</code></strong> (multilingual <code>64K&ndash;96K</code>; avoid <code>250K</code>).</li>
+                <li><code>70B&ndash;671B</code> Frontier MoE (<code>10B&ndash;37B</code> active, e.g., DeepSeek-V3/V4 <a class="cite" href="#ref-14">[14]</a>): <strong><code>128K&ndash;164K</code></strong> is compute-optimal (<code>V/d &approx; 18&times;&ndash;25&times;</code>, LM-head FLOPs <code>&lt; 3%</code>).</li>
+            </ul>
+        </li>
+    </ol>
+
+    <p><strong>Limitations &amp; Open Directions.</strong> Our B200 production sweeps focus on English-dominant corpora (FineWeb-Edu and ClimbMix); multilingual/CJK corpora have steeper fertility slopes <code>&gamma;</code> that shift <code>V*<sub>MoE</sub></code> upward moderately without removing the Sparse-for-Sparse advantage over <code>128K&ndash;262K</code> tables. On memory-bandwidth-bound single-batch edge decoding, shrinking <code>128K &rarr; 32K</code> increases generated tokens by <code>&approx; 6.5%</code> (<code>4.87 / 4.59</code>) while cutting per-step LM-head HBM reads by <code>4&times;</code>&mdash;an important trade-off for future device-level benchmarking. Finally, pushing below the flat-BPE <code>V &gg; d</code> floor requires decoupling backbone cadence from token granularity via compositional vocabularies or dynamic byte-patching architectures such as BLT <a class="cite" href="#ref-8">[8]</a> and H-Net <a class="cite" href="#ref-9">[9]</a> paired with MoE backbones.</p>
+
+    <h2 id="references">References</h2>
+    <ol class="refs">
+        <li id="ref-1">Chaofan Tao, Qian Liu, Longxu Dou, Niklas Muennighoff, Zhongwei Wan, Ping Luo, Min Lin, and Ngai Wong. <em>Scaling Laws with Vocabulary: Larger Models Deserve Larger Vocabularies.</em> NeurIPS 2024. <a href="https://arxiv.org/abs/2407.13623">arXiv:2407.13623</a></li>
+        <li id="ref-2">Sho Takase, Shun Kiyono, Sosuke Kobayashi, and Jun Suzuki. <em>Large Vocabulary Size Improves Large Language Models Quality.</em> 2024. <a href="https://arxiv.org/abs/2405.10930">arXiv:2405.10930</a></li>
+        <li id="ref-3">Wenhao Chai. <em>How Vocabulary Size Shapes Overfitting (Larger Tokenizers Suffer More Multi-Epoch Regret).</em> Technical Blog, 2026. <a href="https://wenhaochai.com/blogs/vocab-multi-epoch.html">wenhaochai.com/blogs/vocab-multi-epoch.html</a></li>
+        <li id="ref-4">Hongzhi Huang, Defa Zhu, Banggu Wu, Yutao Zeng, Ya Wang, Qiyang Min, and Xun Zhou (ByteDance Seed). <em>Over-Tokenized Transformer: Vocabulary is Generally Worth Scaling.</em> ICML 2025. <a href="https://arxiv.org/abs/2501.16975">arXiv:2501.16975</a></li>
+        <li id="ref-5">Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, et al. <em>Training Compute-Optimal Large Language Models.</em> 2022. <a href="https://arxiv.org/abs/2203.15556">arXiv:2203.15556</a></li>
+        <li id="ref-6">Niklas Muennighoff, Alexander M. Rush, Boaz Barak, et al. <em>Scaling Data-Constrained Language Models.</em> NeurIPS 2023. <a href="https://arxiv.org/abs/2305.16264">arXiv:2305.16264</a></li>
+        <li id="ref-7">Jan Ludziejewski, Jakub Krajewski, Kamil Adamczewski, et al. <em>Scaling Laws for Fine-Grained Mixture of Experts.</em> ICML 2024. <a href="https://arxiv.org/abs/2402.07871">arXiv:2402.07871</a></li>
+        <li id="ref-8">Artidoro Pagnoni, Ram Pasunuru, Pedro Rodriguez, et al. (Meta AI). <em>Byte Latent Transformer: Patches Scale Better Than Tokens.</em> 2024. <a href="https://arxiv.org/abs/2412.09871">arXiv:2412.09871</a></li>
+        <li id="ref-9">Sukjun Hwang, Brandon Wang, and Albert Gu. <em>Dynamic Chunking for End-to-End Hierarchical Sequence Modeling (H-Net).</em> 2025. <a href="https://arxiv.org/abs/2507.07955">arXiv:2507.07955</a></li>
+        <li id="ref-10">Guilherme Penedo, Hynek Kydl&iacute;&#269;ek, Loubna Ben Allal, et al. <em>The FineWeb Datasets: Decanting the Web for the Finest Text Data at Scale.</em> 2024. <a href="https://arxiv.org/abs/2406.17557">arXiv:2406.17557</a></li>
+        <li id="ref-11">Shizhe Diao, Yu Yang, Yonggan Fu, et al. (NVIDIA). <em>CLIMB: CLustering-based Iterative Data Mixture Bootstrapping for Language Model Pre-training.</em> 2025. <a href="https://arxiv.org/abs/2504.13161">arXiv:2504.13161</a></li>
+        <li id="ref-12">Niklas Muennighoff, Luca Soldaini, Dirk Groeneveld, et al. <em>OLMoE: Open Mixture-of-Experts Language Models.</em> 2024. <a href="https://arxiv.org/abs/2409.02060">arXiv:2409.02060</a></li>
+        <li id="ref-13">Trevor Gale, Deepak Narayanan, Cliff Young, and Matei Zaharia. <em>MegaBlocks: Efficient Sparse Training with Mixture-of-Experts.</em> MLSys 2023. <a href="https://arxiv.org/abs/2211.15841">arXiv:2211.15841</a></li>
+        <li id="ref-14">DeepSeek-AI. <em>DeepSeek-V3 Technical Report.</em> 2024. <a href="https://arxiv.org/abs/2412.19437">arXiv:2412.19437</a></li>
+    </ol>
+
+    <h2>Citation</h2>
+<pre>@misc{luo2026smallembedding,
+  title  = {Small Embedding Is All You Need: Sparse Models Deserve Smaller Vocabularies},
+  author = {Cheng Luo},
+  year   = {2026},
+  month  = dec,
+  url    = {https://wdlctc.github.io/small-embedding-is-all-you-need.html}
+}</pre>
+</body>
+</html>
