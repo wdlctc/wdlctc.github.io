@@ -3,23 +3,23 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="AlphaStruggle: Reaching 1,861 Elo in Twilight Struggle with pure single-pass greedy inference (zero search), beating DeepStruggle's 20B-step Ames 79.0% (+230 Elo) at 32x higher iso-Elo sample efficiency.">
+    <meta name="description" content="How we optimized AlphaStruggle from 1,347 to 1,860.7 Elo in Twilight Struggle (pure greedy, zero search) — Side-Split Entity Transformers, strictly-public DEFCON/Event/Bayesian card counting, Two-Timescale SMDP GAE, Muon, zero-loss MLSys speedups, SWA soup dynamics, and what failed along the way.">
     <meta property="og:type" content="article">
-    <meta property="og:title" content="AlphaStruggle: 1,861 Elo in Twilight Struggle with Zero Search and 32x Higher Sample Efficiency">
-    <meta property="og:description" content="Side-Split Entity-Record Transformers, Muon, HL-Gauss Asymmetric Actor-Critic, Two-Timescale SMDP GAE, and Strictly-Public Bayesian Card Counting — trained 100% from pure self-play.">
+    <meta property="og:title" content="How We Optimized AlphaStruggle to 1,861 Elo in Twilight Struggle (Zero Search, 32x Sample Efficiency)">
+    <meta property="og:description" content="A full engineering breakdown of every optimization—and dead end—from v1 to v7: Side-Split 41.4M Entity Transformers, Public Bayesian Card Counting, HL-Gauss Asymmetric Critic, Muon, 2.1x zero-loss MLSys speedups, and SWA dynamics.">
     <meta property="og:url" content="https://wdlctc.github.io/alpha-struggle.html">
     <meta property="og:image" content="https://wdlctc.github.io/alphastruggle_elo_scaling.png">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="AlphaStruggle: 1,861 Elo in Twilight Struggle (Zero Search, 32x Sample Efficiency)">
-    <meta name="twitter:description" content="Pure self-play 41.4M Side-Split Transformer beats DeepStruggle's 20B Ames 79.0% (+230 Elo) in 5.06B steps — crossing Ames at 0.62B steps from scratch. Open weights & code.">
+    <meta name="twitter:title" content="How We Optimized AlphaStruggle to 1,861 Elo in Twilight Struggle (Zero Search)">
+    <meta name="twitter:description" content="Every architectural, algorithmic, feature, and MLSys optimization that lifted pure self-play RL to 1,860.7 Elo (+230 Elo over 20B Ames at 32x fewer steps).">
     <meta name="twitter:image" content="https://wdlctc.github.io/alphastruggle_elo_scaling.png">
-    <title>AlphaStruggle: Reaching 1,861 Elo in Twilight Struggle with Zero Search and 32&times; Higher Sample Efficiency</title>
+    <title>How We Optimized AlphaStruggle to 1,861 Elo in Twilight Struggle (Zero Search &amp; 32&times; Sample Efficiency)</title>
     <style>
         body {
             font-family: Arial, sans-serif;
-            line-height: 1.65;
+            line-height: 1.68;
             color: #333;
-            max-width: 820px;
+            max-width: 840px;
             margin: 0 auto;
             padding: 20px;
         }
@@ -34,7 +34,8 @@
         }
         h1, h2, h3 { color: #2c3e50; text-wrap: balance; }
         h1 { font-size: 1.85em; line-height: 1.3; }
-        h2 { margin-top: 32px; border-bottom: 1px solid #eaecef; padding-bottom: 6px; }
+        h2 { margin-top: 34px; border-bottom: 1px solid #eaecef; padding-bottom: 6px; }
+        h3 { margin-top: 22px; }
         code {
             background-color: #f4f4f4;
             padding: 2px 5px;
@@ -46,7 +47,7 @@
             padding: 12px 14px;
             border-radius: 4px;
             overflow-x: auto;
-            font-size: 0.88em;
+            font-size: 0.87em;
             line-height: 1.5;
         }
         .result {
@@ -67,11 +68,17 @@
             padding: 12px 14px;
             margin: 16px 0;
         }
+        .dead-end {
+            background-color: #fef2f2;
+            border-left: 4px solid #dc2626;
+            padding: 12px 14px;
+            margin: 16px 0;
+        }
         table {
             border-collapse: collapse;
             width: 100%;
             margin: 15px 0;
-            font-size: 0.90em;
+            font-size: 0.89em;
         }
         .table-wrap { overflow-x: auto; }
         th, td {
@@ -106,7 +113,7 @@
         .refs li { margin-bottom: 6px; }
         @media (max-width: 600px) {
             body { padding: 14px; }
-            h1 { font-size: 1.52em; }
+            h1 { font-size: 1.5em; }
             code, .links a, .caption { overflow-wrap: anywhere; }
         }
     </style>
@@ -118,63 +125,180 @@
         <a href="blogs.html">Blogs</a>
     </nav>
 
-    <h1>AlphaStruggle: Reaching 1,861 Elo in Twilight Struggle with Zero Search and 32&times; Higher Sample Efficiency</h1>
+    <h1>How We Optimized AlphaStruggle to 1,861 Elo in Twilight Struggle (Zero Search &amp; 32&times; Higher Sample Efficiency)</h1>
 
-    <p class="authors">Cheng Luo &mdash; January 1, 2027 (New Year Release)</p>
+    <p class="authors">Cheng Luo &mdash; January 1, 2027 (New Year Technical Deep Dive)</p>
 
     <div class="links">
         <a href="https://github.com/wdlctc/alpha-struggle">GitHub Code</a>
         <a href="https://huggingface.co/wdlctc/alpha-struggle">Hugging Face Weights &amp; Logs</a>
-        <a href="#benchmarks">Benchmarks</a>
-        <a href="#what-worked">What Worked</a>
-        <a href="#quickstart">Quickstart</a>
-        <a href="#references">References</a>
+        <a href="#roadmap">Optimization Map</a>
+        <a href="#opt-architecture">Architecture &amp; Side-Split</a>
+        <a href="#opt-features">DEFCON &amp; Bayesian Card Counting</a>
+        <a href="#opt-mlsys">MLSys &amp; Anti-Plateau</a>
+        <a href="#benchmarks">Full Benchmarks</a>
+        <a href="#highlights">Live Steam Video</a>
     </div>
 
-    <p>Happy New Year! Over the past few weeks of December 2026, I spent my evenings adapting modern RL architecture and optimization ideas from <strong>AlphaDefect</strong> <a class="cite" href="#ref-1">[1]</a> to one of the greatest asymmetric imperfect-information board games ever designed: <strong><em>Twilight Struggle</em></strong> (Deluxe Edition, 110 cards, competitive US +2 handicap), built on top of Mihail's open-source C++20 simulation engine <a href="https://github.com/mihaild/DeepStruggle"><code>DeepStruggle</code></a> <a class="cite" href="#ref-2">[2]</a>.</p>
+    <p>Happy New Year! My personal <em>Twilight Struggle</em> rating sits around <strong>1,500 Elo</strong>. Over December 2026, I built <strong>AlphaStruggle</strong>&mdash;an open-source pure self-play RL system for <em>Twilight Struggle</em> (Deluxe Edition, 110 cards, competitive US +2 handicap) running on top of Mihail D.'s zero-allocation C++20 engine <a href="https://github.com/mihaild/DeepStruggle"><code>DeepStruggle</code></a> <a class="cite" href="#ref-2">[2]</a>.</p>
 
-    <p>My own <em>Twilight Struggle</em> rating sits around <strong>1,500 Elo</strong>. Today, we are open-sourcing the full training stack, evaluation harness, complete per-update training logs, and pretrained checkpoints for <strong>AlphaStruggle</strong>&mdash;culminating in <strong><code>AlphaStruggle v7</code></strong>, a <strong>41.4M-parameter Side-Split Entity-Record Transformer</strong> trained 100% from pure self-play (zero human games, zero external teachers).</p>
+    <p>This post is not just a release announcement&mdash;it is the complete engineering playbook of <strong>every optimization we stacked across seven generations (<code>v1 &rarr; v7</code>) to push pure-policy Elo from <code>1,347</code> to <code>1,860.7 Elo</code></strong>, along with the diagnostics that told us what bottleneck to attack next and the dead ends we threw away.</p>
 
     <div class="result">
-        Using a <strong>single greedy forward pass (<code>argmax</code>, zero test-time search, ~13 ms/decision on Apple M3 Pro)</strong>, <strong><code>AlphaStruggle v7</code></strong> reaches <strong><code>1,860.7 Elo</code></strong> on 1,000 completely unseen paired games against the public <a href="https://huggingface.co/mihaild/deepstruggle"><code>mihaild/deepstruggle</code></a> Elo ladder. It defeats DeepStruggle's flagship 20B-step model <strong><code>Ames</code> (~1,636 Elo)</strong> by <strong><code>79.0%</code> (<code>+230 Elo</code>)</strong> after only <strong><code>5.06B</code></strong> decisions from scratch&mdash;and crosses <code>Ames</code>'s strength in just <strong><code>~0.62B</code> decisions (<code>32&times;</code> higher iso-Elo sample efficiency)</strong>.
+        <strong>Headline Result:</strong> Using a <strong>single greedy forward pass (<code>argmax</code>, zero tree search, ~13 ms/decision on Apple M3 Pro)</strong>, <strong><code>AlphaStruggle v7</code></strong> (<code>41.4M</code> Side-Split Entity-Record Transformer, trained 100% from pure self-play with zero human data) reaches <strong><code>1,860.7 Elo</code></strong> on 1,000 completely unseen paired games (<code>seed_offset=888000</code>). It defeats DeepStruggle's flagship 20B-step model <strong><code>Ames</code> (~1,636 Elo)</strong> by <strong><code>79.0%</code> (<code>+230 Elo</code>)</strong> in <strong><code>5.06B</code></strong> steps&mdash;and crosses <code>Ames</code>'s strength in just <strong><code>~0.62B</code> steps from scratch (<code>32&times;</code> higher iso-Elo sample efficiency)</strong>.
     </div>
 
     <img src="alphastruggle_elo_scaling.png" alt="AlphaStruggle v7 vs DeepStruggle log-scale Elo scaling chart with 32x sample efficiency gap and Me at 1500 Elo">
-    <p class="caption"><strong>Figure 1.</strong> Pure greedy (zero-search) E8 Elo vs. training decisions on a log scale. <code>AlphaStruggle v7</code> (orange, trained 100% from scratch) reaches DeepStruggle <code>Ames</code>'s <code>1,636 Elo</code> in <code>~0.62B</code> decisions vs. <code>Ames</code>'s <code>20.0B</code> (<code>32&times;</code> fewer environment steps), and climbs to <code>1,860.7 Elo</code> by <code>5.06B</code> decisions. The black star marks my own ~1,500 Elo for scale.</p>
+    <p class="caption"><strong>Figure 1.</strong> Pure greedy (zero-search) E8 Elo vs. environment decisions on a log scale. <code>AlphaStruggle v7</code> (orange, trained 100% from random initialization) reaches DeepStruggle <code>Ames</code>'s <code>1,636 Elo</code> in <code>~0.62B</code> decisions vs. <code>Ames</code>'s <code>20.0B</code> (<code>32&times;</code> fewer steps), and climbs to <code>1,860.7 Elo</code> by <code>5.06B</code> decisions. The black star marks my own ~1,500 Elo for scale.</p>
 
-    <h2>TL;DR</h2>
-    <div class="key-finding">
-        <ul style="margin:0; padding-left: 20px;">
-            <li><strong>Pure policy beats 20B baseline by +230 Elo:</strong> On 200 completely unseen paired games (<code>seed_offset=888000</code>), pure greedy <code>v7</code> scores <strong>79.0%</strong> vs. <code>Ames (20B)</code> (US <code>72.0%</code> / USSR <code>86.0%</code>), <strong>83.8%</strong> vs. <code>Allende (11.6B)</code>, and <strong>86.2%</strong> vs. <code>Harding (13.6B)</code>&mdash;an overall 3-boss mean of <strong><code>1,860.7 Elo</code></strong> with zero lookahead search.</li>
-            <li><strong>Every generation stacked +50 Elo in blind H2H:</strong> On 400 unseen paired head-to-head games (<code>seed_offset=999000</code>), <code>v6</code> beat <code>v3</code> <strong><code>57.75% (+54.3 Elo)</code></strong>, and <code>v7</code> beat <code>v6</code> <strong><code>57.50% (+52.5 Elo)</code></strong>.</li>
-            <li><strong>Five ingredients drove the gain:</strong> (1) Side-Split 8L Entity-Record Transformer (<code>41.4M</code> total, <code>1.0&times;</code> active FLOPs/decision), (2) strictly-public domain &amp; Bayesian card-counting features (aligned with C++ reshuffle rules), (3) Asymmetric HL-Gauss Actor-Critic + Two-Timescale SMDP GAE, (4) Muon + Saved-State Practice + anti-plateau LR/entropy/PFSP scheduling, and (5) zero-loss MLSys speedups (<code>2.09&times;</code> per-GPU throughput).</li>
-            <li><strong>Fully open:</strong> All code, configs, <code>v3/v6/v7</code> FP32 &amp; FP16 weights, and 40,000-update <code>metrics.jsonl</code> logs are live on <a href="https://github.com/wdlctc/alpha-struggle">GitHub</a> and <a href="https://huggingface.co/wdlctc/alpha-struggle">Hugging Face</a> under the MIT license.</li>
-        </ul>
+    <h2 id="roadmap">1. The Optimization Map: How Each Generation Stacked Elo</h2>
+    <p>Every major gain came from diagnosing a specific bottleneck in the previous generation's training logs (value loss floor, auxiliary opponent-hand BCE wall, entropy freeze, GPU sync stalls, or late-stage cyclic drift) and fixing it cleanly without touching human replays or external teachers:</p>
+
+    <img src="alphastruggle_optimization_waterfall.png" alt="AlphaStruggle Optimization Progression Waterfall and SWA Model Soup Window Dynamics">
+    <p class="caption"><strong>Figure 2.</strong> (A) Cumulative Elo progression across generations on 600 unseen paired games vs. Harding/Allende/Ames (<code>seed_offset=888000</code>), annotated with 400-game direct paired head-to-head gains (<code>seed_offset=999000</code>). (B) SWA Model Soup window ablation: wide plateau averaging wins on saturated runs (<code>v3</code>: <code>+50.3 Elo</code>), while sharp tail averaging wins when the model is still climbing (<code>v7</code>: <code>+33.7 Elo</code>).</p>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Generation</th>
+                    <th>Params (Active)</th>
+                    <th>Key Optimization Introduced</th>
+                    <th>Throughput (Median)</th>
+                    <th>Late <code>vf_loss</code> / <code>hl_loss</code> / <code>aux_loss</code> / <code>ent</code></th>
+                    <th>Blind Ladder Elo (Direct H2H)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>DeepStruggle Ames</code></td>
+                    <td>3.0M (1.5M)</td>
+                    <td>External HF #1 baseline (flat grouped MLP, 20.0B steps)</td>
+                    <td>&mdash;</td>
+                    <td>&mdash;</td>
+                    <td>~1,636 Elo</td>
+                </tr>
+                <tr>
+                    <td><code>v2</code> (Shared)</td>
+                    <td>7.7M (7.7M)</td>
+                    <td>AlphaDefect transfer: 6L Entity Transformer + HL-Gauss Asymmetric Critic + Two-Timescale SMDP GAE + Muon + Saved-State Practice</td>
+                    <td>~10k dec/s (8&times;H100)</td>
+                    <td>Early 179M checkpoint</td>
+                    <td>1,347 Elo</td>
+                </tr>
+                <tr>
+                    <td><code>v3 Mega SWA</code></td>
+                    <td>15.4M (7.7M)</td>
+                    <td><strong>+ Side-Split US/USSR Towers</strong> (<code>1.0&times;</code> FLOPs) + <strong>71-ckpt Plateau Mega SWA</strong> (<code>u=24k..38k</code>)</td>
+                    <td>10,389 dec/s (8&times;H100)</td>
+                    <td><code>0.0344</code> / <code>2.767</code> / <code>0.312</code> / <code>0.515</code></td>
+                    <td><strong>1,778.3 Elo</strong> (+142 vs Ames)</td>
+                </tr>
+                <tr>
+                    <td><code>v4 / v5</code> (Ablations)</td>
+                    <td>15.4M (7.7M)</td>
+                    <td>+ Core DEFCON flags &amp; Card Event Status; tested Turn-8 Late-War scenario &rarr; <em>rejected (skewed Early War)</em></td>
+                    <td>~15k dec/s</td>
+                    <td>Diagnosed Turn-8 skew</td>
+                    <td>Kept features, dropped scenario</td>
+                </tr>
+                <tr>
+                    <td><code>v6 Mega SWA</code></td>
+                    <td>15.4M (7.7M)</td>
+                    <td><strong>+ 4d DEFCON + 4d Card Event Status</strong> (pure Turn-1 + 25% Practice) + <strong>Zero-Loss MLSys Speedups</strong></td>
+                    <td><strong>32,190 dec/s</strong> (7&times;H100, <strong>3.54&times;/GPU</strong>)</td>
+                    <td><code>0.0270</code> / <code>2.669</code> / <code>0.313</code> / <code>0.511</code></td>
+                    <td><strong>1,825.9 Elo</strong> (<strong>+54.3 H2H</strong> vs v3)</td>
+                </tr>
+                <tr>
+                    <td><strong><code>v7 Champion</code></strong></td>
+                    <td><strong>41.4M (20.7M)</strong></td>
+                    <td><strong>+ 2.69&times; Scale (8L <code>d=384</code>)</strong> + <strong>Public Bayesian Card Counting</strong> + <strong>Per-Card Opp-Hand Head</strong> + <strong>Anti-Plateau LR/Ent/PFSP</strong> + <strong>Tail SWA</strong></td>
+                    <td>11,824 dec/s (7&times;H100, faster than v3!)</td>
+                    <td><strong><code>0.0267</code></strong> / <strong><code>2.632</code></strong> / <strong><code>0.308</code></strong> / <strong><code>0.346</code></strong></td>
+                    <td><strong><code>1,860.7 Elo</code></strong> (<strong>+52.5 H2H</strong> vs v6)</td>
+                </tr>
+            </tbody>
+        </table>
     </div>
 
-    <h2 id="highlights">Live Gameplay Highlights (Steam Client, Pure Vision Driver)</h2>
-    <p>Below is a 59-second highlight reel of <strong><code>AlphaStruggle v7</code></strong> (both its <strong>US</strong> and <strong>USSR</strong> Side-Split towers) playing live on the official Steam <em>Twilight Struggle</em> client via our external screen-perception driver&mdash;every move selected by a single greedy forward pass with zero search:</p>
-    <video controls playsinline preload="metadata" poster="alphastruggle_v7_highlights_poster.jpg" style="width:100%; border-radius:6px; margin:12px 0; background:#0f172a;">
-        <source src="alphastruggle_v7_highlights.mp4" type="video/mp4">
-        Your browser does not support HTML5 video. <a href="alphastruggle_v7_highlights.mp4">Download the highlight reel (MP4, 6.3 MB)</a>.
-    </video>
-    <p class="caption"><strong>Video 1.</strong> Four live Steam highlights: (1) US Turn-4 blitz via Space Race + 50/50 <em>Indo-Pakistani War</em> roll of 6 to 20 VP vs. Steam AI; (2) US Turn-7 Headline <em>Southeast Asia Scoring*</em> (+7 VP) walk-off; (3) USSR Side-Split Tower Turn-9 AR2 <em>Wargames*</em> checkmate at DEFCON 2; (4) US Turn-8 comeback from <code>-10 VP</code> (<code>16.9%</code> win prob) to a <code>20-VP</code> walk-off via <em>Alliance for Progress*</em> + <em>Central America Scoring</em>.</p>
+    <h2 id="opt-architecture">2. Foundation &amp; Optimization 1: Entity-Record Transformer + Side-Split + Two-Timescale Credit</h2>
 
-    <h2 id="why-hard">1. Why <em>Twilight Struggle</em> Is a Great RL Testbed</h2>
-    <p>Unlike perfect-information board games such as Go or Chess, <em>Twilight Struggle</em> combines five pathologies that punish vanilla PPO:</p>
+    <h3>2.1 Moving from Flat MLPs to Structured Entity Self-Attention</h3>
+    <p>DeepStruggle's default <code>LadderNet</code> flattens the board into a grouped MLP with zero self-attention (<code>~1.5M</code> shared / <code>~3.0M</code> side-split). In <em>Twilight Struggle</em>, strategic value lives in <em>long-range interactions</em>: holding <em>Asia Scoring</em> changes the value of Thailand, Pakistan, and Japan simultaneously; holding <em>Brush War</em> changes every 1&ndash;2 stability battleground on Earth; DEFCON 2 turns every non-battleground into a shield.</p>
+    <p>Adapting <strong>AlphaDefect</strong> <a class="cite" href="#ref-1">[1]</a>, <code>AlphaStruggleNet</code> tokenizes every board state into <strong>136 structured entity tokens</strong> (128 in <code>v2&ndash;v6</code>, expanded to 136 in <code>v7</code>): <code>1 Global + 6 Regions + 84 Countries + 5 Card-Zone Pools + 40 Salient/Legal Cards</code>. Each entity fuses learned identity embeddings with static content-table projections parsed directly from <code>rules/map.json</code> (20d/country) and <code>rules/cards.json</code> (31d/card) using AlphaDefect's <code>bind_pool</code> residual MLP and <code>log1p(count) * pool_n</code> zone pooling.</p>
+
+    <h3>2.2 Side-Split Dedicated US &amp; USSR Towers (<code>1.0&times;</code> FLOPs, Zero Interference)</h3>
+    <p><em>Twilight Struggle</em> is fundamentally asymmetric: the USSR moves first every Action Round, dominates Early War coups and battleground grabs, and manages different scoring timing than the US (+2 handicap, Mid/Late War endurance). A shared trunk forces conflicting gradients from opposing strategic roles into the same attention heads.</p>
+    <p>In <code>v3</code>, we split the network into two completely independent towers (<code>side_split=true</code>), warm-starting both bit-for-bit from <code>v2 u=3000</code>. Because only the active player's tower executes on each decision, <strong>inference FLOPs stay exactly <code>1.0&times;</code></strong> while parameter specialization doubles. Combined with 71-checkpoint late-stage SWA, this lifted our model from <code>1,347</code> straight to <strong><code>1,778.3 Elo</code></strong>&mdash;already <code>+142 Elo</code> above 20B-step <code>Ames</code>.</p>
+
+    <h3>2.3 Strict Asymmetric HL-Gauss Actor-Critic &amp; Two-Timescale SMDP GAE</h3>
     <ul>
-        <li><strong>Severe hidden information &amp; card counting:</strong> Both players draw from a shared 110-card deck that mutates across three eras (Early War on Turn 1, Mid War injected on Turn 4, Late War injected on Turn 8) with periodic discard reshuffles. Knowing whether the opponent is holding <em>Asia Scoring</em>, <em>Lone Gunman</em>, or <em>CIA Created</em> changes optimal play completely.</li>
-        <li><strong>Cliff-edge DEFCON-1 traps:</strong> Dropping DEFCON to 1 during your own Action Round loses the game immediately&mdash;even if you are ahead by +18 VP. Several cards force unconditional DEFCON drops or create indirect self-suicide traps (e.g., triggering an opponent event on your own turn).</li>
-        <li><strong>Two-timescale action hierarchy:</strong> Every Action Round consists of high-leverage <em>Macro</em> decisions (which card to play, whether to trigger the Event, Ops, or Space Race) followed by multi-step <em>Micro</em> decisions (placing individual influence points across 84 countries, picking coup/realignment targets, confirming done). A single-timescale GAE blurs credit between strategic card timing and tactical point placement.</li>
-        <li><strong>Deep seat asymmetry:</strong> The USSR acts first every turn, dominates Early War coups and battleground grabs, and plays with a different card incentive structure than the US (which starts with a +2 influence handicap and plays for Mid/Late War resilience).</li>
-        <li><strong>Late-game distribution shift:</strong> Many early self-play games end by Turn 3&ndash;5 via DEFCON blunders or 20-VP blowouts, starving standard Turn-1 rollouts of high-stakes Late War and Final Scoring positions.</li>
+        <li><strong>Asymmetric Critic + HL-Gauss:</strong> The Actor sees strictly public information (verified by a bit-for-bit zero-leakage unit test against randomized opponent hands). During training, the Critic additionally embeds the privileged true opponent hand (with <code>priv_dropout=0.1</code>) and predicts a <strong>128-bin HL-Gauss categorical value distribution</strong> <a class="cite" href="#ref-4">[4]</a> alongside a scalar head.</li>
+        <li><strong>Two-Timescale SMDP GAE:</strong> Every Action Round mixes high-leverage <em>Macro</em> choices (<code>SELECT_CARD</code>, <code>SELECT_PLAY_MODE</code>, <code>SELECT_OP_MODE</code>) with multi-step <em>Micro</em> placements (<code>POINT_NODE</code>, <code>CHOOSE_BRANCH</code>, <code>CONFIRM_DONE</code>). We separate per-<code>(env, side)</code> zero-sum trajectories into two chains: the Macro chain propagates credit across Action Rounds (<code>macro_lambda=0.95</code>), while the Micro chain is cut and bootstrapped at the next Macro decision, with independent Macro/Micro advantage normalization and entropy weights.</li>
+        <li><strong>Muon + Fused AdamW:</strong> Hidden 2D matrices use 5-step Newton-Schulz orthogonalized <strong>Muon</strong> <a class="cite" href="#ref-3">[3]</a> while embeddings, LayerNorms, and heads use fused CUDA <code>AdamW</code>, tracked with <code>EMA 0.999</code>.</li>
     </ul>
 
-    <h2 id="benchmarks">2. Championship Benchmarks &amp; Generational Evolution</h2>
-    <p>All external evaluations below use <strong>paired seeds</strong> (playing both US and USSR on every deal, <code>n=200</code> completely unseen games per rung at <code>seed_offset=888000</code>, disjoint from training), <strong>strictly public observations</strong> (<code>opp_true_hand=None</code>, unit-tested bit-for-bit invariant to hidden opponent cards), and <strong>pure Greedy <code>argmax</code></strong> with zero test-time search.</p>
+    <h2 id="opt-features">3. Optimization 2: Strictly-Public Domain Features &amp; Bayesian Card Counting</h2>
+
+    <h3>3.1 Tactical Consequences, Core DEFCON Traps, &amp; Card Event Status (<code>v3 &rarr; v6</code>: <code>+54.3 Elo</code> H2H)</h3>
+    <p>Rather than forcing the network to re-derive arithmetic from raw influence numbers and card IDs, we compute exact, strictly-public board consequences inside <code>alpha_struggle/features.py</code>:</p>
+    <ul>
+        <li><strong>Per-country &amp; per-region tactical consequences:</strong> exact 2&times; enemy-control Ops flip cost, 1-Op flip/break flags, exact d6 coup expectation &amp; success probability, DEFCON coup hazard, and live regional scoring card status (<code>10d/country + 14d/region</code>).</li>
+        <li><strong>4d Core DEFCON Card Flags:</strong> explicitly flags unconditional mandatory <code>-1 DEFCON</code> cards and classic indirect self-suicide traps (e.g., triggering an opponent event on your own AR at DEFCON 2).</li>
+        <li><strong>4d Card Event Status:</strong> dynamically tracks whether each card's event prerequisites are currently satisfied, cancelled by another played event, or starred (one-time removal).</li>
+    </ul>
+    <p>Adding these 8 strictly-public card features alone drove late-stage value loss down <strong>21.5%</strong> (<code>vf_loss: 0.0344 &rarr; 0.0270</code>, <code>hl_loss: 2.767 &rarr; 2.669</code>, <code>explained_var: 0.912 &rarr; 0.932</code>) and gave <code>v6</code> a <strong><code>57.75% (+54.3 Elo)</code></strong> direct win rate over <code>v3</code> across 400 unseen paired games.</p>
+
+    <div class="dead-end">
+        <strong>Dead End Worth Sharing (<code>v5</code> Official Late-War Turn-8 Scenario):</strong> Watching <code>v3/v4</code> sometimes play loosely in Turn 8&ndash;10, we tried mixing the official Deluxe Late War Turn-8 scenario directly into rollouts (even calibrating scenario weights and testing side-split independent model soups). <strong>Result:</strong> fixed Turn-8 starts distorted Early/Mid-War value calibration and <em>underperformed</em> pure Turn-1 starts paired with <strong>25% organic Saved-State Practice</strong> (replaying real high-uncertainty Mid/Late-War &amp; DEFCON-2 states sampled proportional to <code>[p(1-p)]<sup>3</sup></code>). Dropping the Turn-8 scenario in <code>v6</code> immediately unlocked <code>1,825.9 Elo</code>.
+    </div>
+
+    <h3>3.2 Reshuffle- &amp; Era-Aware Public Bayesian Card Counting + Per-Card Opp-Hand Head (<code>v6 &rarr; v7</code>)</h3>
+    <p>In <code>v6</code>, notice that while <code>vf_loss</code> dropped sharply, the auxiliary opponent-hand prediction loss stayed flat (<code>aux_loss: 0.312 &rarr; 0.313</code>). Two architectural flaws explained why:</p>
+    <ol>
+        <li><strong>Global bottleneck:</strong> predicting all 110 opponent-hand logits from a single pooled <code>glob_repr</code> vector crushed card-level capacity. Upgrading to <code>_PerCardOppHandHead</code>&mdash;which scores each card directly from <code>[card_repr[c], glob_repr]</code>&mdash;removed the bottleneck.</li>
+        <li><strong>No reshuffle or era-transition memory:</strong> a Markov board observation cannot tell whether an unseen Early-War card was drawn before the Turn 4 Mid-War deck injection (making it ~30% more likely to be held in the opponent's hand) vs. newly added to the draw pile.</li>
+    </ol>
+
+    <div class="warning">
+        <strong>The 13.84% Empirical Catch:</strong> Our first prototype of <code>PublicCardBeliefTracker</code> assumed that any unseen card surviving a deck reshuffle must be held in the opponent's hand (<code>must_hold</code>). When we tested it on real C++ rollouts before launching training, its precision was an abysmal <strong>13.84%</strong>! Reading <code>external/DeepStruggle/engine/src/state_machine.cpp</code> immediately revealed why: DeepStruggle calls <code>reveal_both_hands(state)</code> right before <code>reshuffle_discard_into_draw()</code>, automatically promoting pre-reshuffle held cards into <code>SLOT_KNOWN_OPPONENT_HAND</code>. Once we aligned the tracker to reset hidden draws uniformly on reshuffles while tracking exact strictly-public Bayesian survival posteriors across Turn 4 &amp; Turn 8 era injections (<code>p_opp_bayes</code>, <code>unseen_turns_norm</code>, <code>is_fresh_reshuffle</code>, <code>is_new_era_arrival</code>)&mdash;and snapshotting exact belief states inside Saved-State Practice&mdash;<code>aux_loss</code> broke cleanly through the <code>0.312</code> wall down to <strong><code>0.308</code></strong>.
+    </div>
+
+    <h2 id="opt-mlsys">4. Optimization 3: Zero-Loss MLSys Engineering, 2.7&times; Scaling, Anti-Plateau Schedule, &amp; SWA Dynamics</h2>
+
+    <h3>4.1 Four Zero-Loss MLSys Speedups (<code>3.54&times;</code> Per-GPU Throughput vs. <code>v3</code>)</h3>
+    <p>Systems throughput is an Elo multiplier: when a 40,000-update run takes 1.5 days instead of a week, you can scale the model 2.7&times; without shrinking the training budget. Every single optimization in <code>commit 7e78724</code> is strictly mathematically bit-preserving:</p>
+    <ul>
+        <li><strong>Train-only <code>torch.compile</code>:</strong> compiling only the inner <code>_forward_single</code> method with <code>dynamic=True</code> inside <code>train()</code> keeps rollout &amp; eval eager and keeps <code>state_dict()</code> keys 100% identical; replacing <code>edges[0].item()</code> in <code>hl_gauss_targets</code> with tensor clamping eliminated dynamo graph breaks.</li>
+        <li><strong>GPU-staged <code>RolloutBatch</code>:</strong> pre-staging each rank's entire rollout batch to GPU once per update, shuffling via on-GPU <code>randperm</code> + <code>index_select</code>, and removing all 7 per-minibatch <code>.item()</code> CUDA sync stalls.</li>
+        <li><strong>Fused CUDA <code>AdamW(fused=True)</code></strong> (<code>2.1&times;</code> faster) + in-place <code>p.add_(update, alpha=step_scale)</code> in <code>Muon.step()</code>.</li>
+        <li><strong>Lazy C++ <code>GameState</code> capture:</strong> <code>maybe_capture_lazy()</code> eliminates &gt;95% of C++ deep copies during rollouts; paired with <code>@torch.inference_mode()</code> and <code>num_envs_per_rank: 256 &rarr; 512</code>, 15.4M <code>v6</code> jumped from <code>10,389 dec/s</code> (8&times;H100) to <strong><code>32,190 dec/s</code> on 7&times;H100</strong> (<strong><code>3.54&times;</code> per-GPU speedup</strong>).</li>
+    </ul>
+
+    <h3>4.2 Breaking the <code>v6</code> Plateau in <code>v7</code> (<code>1,825.9 &rarr; 1,860.7 Elo</code>, <code>+52.5 Elo</code> H2H)</h3>
+    <p>Auditing <code>v6</code> at <code>u=20k..40k</code> revealed three remaining ceilings that <code>v7</code> attacked simultaneously:</p>
+    <ol>
+        <li><strong>2.69&times; Capacity Scaling (<code>15.4M &rarr; 41.4M</code>):</strong> Scaling to <code>d_model=384, n_layers=8, n_heads=6, ff=1536, max_attended_cards=40</code> (<code>20.69M</code> US + <code>20.69M</code> USSR) initially fragmented 7-GPU DDP VRAM to <code>80.5 / 81.5 GiB</code> at <code>minibatch_size=2048</code>. Switching to <code>minibatch_size=1024, grad_accum_steps=2</code> dropped VRAM cleanly to <strong><code>23.5&ndash;29.8 GiB</code></strong> across all 7 H100s while still running at <code>11,824 dec/s</code>&mdash;faster than 15.4M <code>v3</code>!</li>
+        <li><strong>Late-Stage LR + Entropy Annealing:</strong> <code>v6</code> had frozen at <code>entropy=0.511</code> and <code>approx_kl=0.0054</code>. Adding a 4th LR halving at <code>u=26,000</code> (<code>1.25e-5 / 1.875e-5</code>) and smooth linear entropy annealing from <code>u=20k..38k</code> down to <code>0.4&times;</code> sharpened the policy cleanly (<code>entropy: 0.511 &rarr; 0.346</code>, <code>hl_loss: 2.669 &rarr; 2.632</code>).</li>
+        <li><strong>4&times; Wider PFSP Pool:</strong> Expanding the historical opponent pool from 1,920 updates to <strong>7,680 updates</strong> (<code>pool_add_every=120, pool_max_size=64</code> &asymp; <code>1B</code> decisions) prevented near-kin cyclic forgetting.</li>
+    </ol>
+
+    <h3>4.3 SWA Model Soup Dynamics: Saturated Basin vs. Still-Climbing Trajectory</h3>
+    <p>One of our cleanest empirical lessons (Figure 2B) is that <strong>optimal SWA window width depends on whether training has saturated</strong>:</p>
+    <ul>
+        <li>On saturated <code>v3</code> (<code>15.4M</code>), averaging <strong>71 checkpoints</strong> across the entire late-stage equilibrium plateau (<code>u=24k..38k</code>) canceled cyclic self-play drift, beating the final 21-checkpoint window (<code>u=34k..38k</code>) by <strong><code>+50.3 Elo</code></strong> (<code>1,778.3</code> vs. <code>1,728.0</code>).</li>
+        <li>On <code>v7</code> (<code>41.4M</code>), the model was <em>still climbing</em> through <code>u=36k..40k</code>. As a result, averaging older weaker checkpoints dragged the soup down (<code>u=20k..40k</code>, 101 ckpts = <code>1,827.0 Elo</code>), while the sharper <strong>21-checkpoint FP64 Tail SWA (<code>u=36k..40k</code>)</strong> hit our all-time peak of <strong><code>1,860.7 Elo</code> (<code>+33.7 Elo</code>)</strong>!</li>
+    </ul>
+
+    <img src="alphastruggle_progression.png" alt="AlphaStruggle v3, v6, and v7 training progression and sample efficiency curves">
+    <p class="caption"><strong>Figure 3.</strong> EMA-smoothed 3-boss evaluation Elo during training across <code>v3</code>, <code>v6</code>, and <code>v7</code> (50 paired games/boss every 200 updates), with stars marking the official 1,000-game unseen blind SWA benchmarks. <code>v7</code> started from scratch and was still trending upward at <code>5.06B</code> decisions.</p>
+
+    <h2 id="benchmarks">5. Full Championship Benchmarks &amp; DeepStruggle Comparison</h2>
+    <p>All external evaluations use <strong>paired seeds</strong> (playing both US and USSR on every deal, <code>n=200</code> completely unseen games per rung at <code>seed_offset=888000</code>), <strong>strictly public observations</strong>, and <strong>pure Greedy <code>argmax</code></strong> (zero search).</p>
 
     <img src="alphastruggle_benchmark.png" alt="AlphaStruggle v7 Championship Benchmark Comparison: Elo ladder and US/USSR blind win rate breakdown">
-    <p class="caption"><strong>Figure 2.</strong> (A) Pure greedy Elo ladder comparing published DeepStruggle checkpoints against AlphaStruggle <code>v3</code>, <code>v6</code>, and <code>v7</code>. (B) Blind win-rate breakdown of <code>AlphaStruggle v7</code> across 1,000 unseen paired games (200 games/rung, split 100 US + 100 USSR).</p>
+    <p class="caption"><strong>Figure 4.</strong> (A) Pure greedy Elo ladder comparing DeepStruggle checkpoints against AlphaStruggle <code>v3</code>, <code>v6</code>, and <code>v7</code>. (B) Blind win-rate breakdown of <code>AlphaStruggle v7</code> across 1,000 unseen paired games (100 US + 100 USSR per rung).</p>
 
     <div class="table-wrap">
         <table>
@@ -248,122 +372,20 @@
         </table>
     </div>
 
-    <h3>Direct Cross-Generation Head-to-Head (400 Paired Blind Games Each, <code>seed_offset=999000</code>)</h3>
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Matchup (Pure Greedy, Zero Search)</th>
-                    <th>Overall Win Rate</th>
-                    <th>US Seat</th>
-                    <th>USSR Seat</th>
-                    <th>Direct Elo Gain</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr>
-                    <td><strong><code>v6 Mega SWA</code> (15.4M)</strong> vs. <code>v3 Mega SWA</code> (15.4M)</td>
-                    <td><strong>57.75%</strong> (231 / 400)</td>
-                    <td>&mdash;</td>
-                    <td>&mdash;</td>
-                    <td><strong><code>+54.3 Elo</code></strong></td>
-                </tr>
-                <tr>
-                    <td><strong><code>v7 Champion SWA</code> (41.4M)</strong> vs. <code>v6 Mega SWA</code> (15.4M)</td>
-                    <td><strong>57.50%</strong> (230 / 400)</td>
-                    <td>49.0% (98&ndash;102)</td>
-                    <td><strong>66.0%</strong> (132&ndash;68)</td>
-                    <td><strong><code>+52.5 Elo</code></strong></td>
-                </tr>
-            </tbody>
-        </table>
+    <div class="key-finding">
+        <strong>Pure Greedy vs. Searched Baselines:</strong> Every AlphaStruggle score above uses zero lookahead search. On DeepStruggle's official E8 leaderboard, adding 64-world rollout search (<code>root64</code>) lifts <code>Allende</code> from <code>1,573</code> to <code>1,735 Elo</code>, and adding a 2048-particle belief root reaches <code>1,774 Elo</code>. Single-pass <code>AlphaStruggle v7</code> (<code>1,860.7 Elo</code>) surpasses those searched baselines with zero search&mdash;and can additionally run our closed-loop no-SL IS-MCTS (<code>scripts/eval_model.py --search</code>).
     </div>
 
-    <div class="warning">
-        <strong>A note on Pure Policy vs. Test-Time Search:</strong> All AlphaStruggle numbers above use zero lookahead search. On DeepStruggle's official E8 leaderboard, adding 64-world rollout search (<code>root64</code>) lifts <code>Allende</code> from <code>1,573</code> (greedy) to <code>1,735 Elo</code>, and adding a 2048-particle belief root reaches <code>1,774 Elo</code>. Pure single-pass <code>AlphaStruggle v7</code> (<code>1,860.7 Elo</code>) clears those searched benchmarks without any tree search&mdash;and can additionally run our built-in no-SL Information-Set MCTS (<code>scripts/eval_model.py --search</code>) at inference time.
-    </div>
+    <h2 id="highlights">6. Live Gameplay Highlights (Steam Client, US &amp; USSR Side-Split Towers)</h2>
+    <p>To watch how <code>AlphaStruggle v7</code> actually plays outside synthetic rollouts, we built a pure external screen-perception driver (<code>mss</code> + <code>RapidOCR</code> + <code>pyautogui</code> backed by a synchronized C++20 shadow engine) that plays directly on the official Steam <em>Twilight Struggle</em> client. Below is a 59-second highlight reel showcasing both the <strong>US</strong> and <strong>USSR</strong> Side-Split towers running pure greedy inference:</p>
+    <video controls playsinline preload="metadata" poster="alphastruggle_v7_highlights_poster.jpg" style="width:100%; border-radius:6px; margin:12px 0; background:#0f172a;">
+        <source src="alphastruggle_v7_highlights.mp4" type="video/mp4">
+        Your browser does not support HTML5 video. <a href="alphastruggle_v7_highlights.mp4">Download the highlight reel (MP4, 6.3 MB)</a>.
+    </video>
+    <p class="caption"><strong>Video 1.</strong> Four live Steam highlights: (1) US Turn-4 blitz via Space Race + 50/50 <em>Indo-Pakistani War</em> roll of 6 to 20 VP vs. Steam AI; (2) US Turn-7 Headline <em>Southeast Asia Scoring*</em> (+7 VP) walk-off; (3) USSR Side-Split Tower Turn-9 AR2 <em>Wargames*</em> checkmate at DEFCON 2; (4) US Turn-8 comeback from <code>-10 VP</code> (<code>16.9%</code> win prob) to a <code>20-VP</code> walk-off via <em>Alliance for Progress*</em> + <em>Central America Scoring</em>.</p>
 
-    <h2 id="what-worked">3. What Actually Moved the Needle (<code>v2 &rarr; v3 &rarr; v6 &rarr; v7</code>)</h2>
-
-    <img src="alphastruggle_progression.png" alt="AlphaStruggle v3, v6, and v7 training progression and sample efficiency curves">
-    <p class="caption"><strong>Figure 3.</strong> EMA-smoothed 3-boss evaluation Elo during training across <code>v3</code>, <code>v6</code>, and <code>v7</code> (50 paired games/boss every 200 updates), with stars marking the official 1,000-game unseen blind SWA benchmarks. <code>v7</code> started from random weights with no warm-start and was still climbing at <code>u=36k..40k</code>.</p>
-
-    <h3>3.1 Side-Split Entity-Record Transformer (1.0&times; Inference FLOPs, 2&times; Specialization)</h3>
-    <p>Instead of flattening the board into a flat MLP, <code>AlphaStruggleNet</code> tokenizes every position into <strong>136 structured entity tokens</strong>: <code>1 Global + 6 Regions + 84 Countries + 5 Card-Zone Pools + 40 Salient/Legal Cards</code>. Each entity combines learned identity embeddings with static content-table projections parsed directly from <code>rules/map.json</code> (20d/country) and <code>rules/cards.json</code> (31d/card), aggregated via AlphaDefect's <code>bind_pool</code> residual MLP and <code>log1p(count) * pool_n</code> pooling.</p>
-    <p>Because US and USSR play fundamentally asymmetric games, splitting the network into two dedicated towers (<code>side_split=true</code>) lets each superpower dedicate 100% of its capacity to its own seat at <strong>exact <code>1.0&times;</code> per-decision inference FLOPs</strong>. Scaling from <code>v6</code> (6 layers, <code>d=256</code>, <code>15.4M</code> total) to <code>v7</code> (8 layers, <code>d=384</code>, <code>6</code> heads, <code>ff=1536</code>, <strong><code>41.39M</code> total = <code>20.69M</code> US + <code>20.69M</code> USSR</strong>) broke right through <code>v6</code>'s value-loss plateau (<code>vf_loss</code> floor).</p>
-
-    <h3>3.2 Strictly-Public Domain Features &amp; Reshuffle-Aware Bayesian Card Counting</h3>
-    <p>Two representation upgrades accounted for the biggest tactical leaps while remaining 100% strictly public:</p>
-    <ol>
-        <li><strong>Engine-computed tactical consequences + DEFCON &amp; Event Status (<code>v6</code>):</strong> Every country token receives 10d of exact public tactical features (exact 2&times; enemy-control Ops flip cost, 1-Op flip/break flags, exact d6 coup expectation &amp; success probability, DEFCON hazard), while every card token receives <strong>4d Core DEFCON flags</strong> (mandatory <code>-1</code> DEFCON cards &amp; indirect suicide traps) and <strong>4d Card Event Status</strong> (whether card prerequisites are currently met, cancelled, or starred). This alone helped lift <code>v6</code> <strong><code>+54.3 Elo</code></strong> over <code>v3</code>.</li>
-        <li><strong><code>PublicCardBeliefTracker</code> + Per-Card Opponent-Hand Head (<code>v7</code>):</strong> Early on, we wondered whether our network properly tracked reshuffles and era transitions when predicting the opponent's hidden hand. Testing an initial <code>must_hold</code> heuristic on real C++ games immediately caught a critical engine fact: DeepStruggle's <code>state_machine.cpp</code> calls <code>reveal_both_hands(state)</code> right before every reshuffle, promoting pre-reshuffle cards directly into <code>SLOT_KNOWN_OPPONENT_HAND</code> (which made naive <code>must_hold</code> only 13.84% precise!). Fixing the tracker to reset hidden draws cleanly on reshuffles while computing exact strictly-public Bayesian posteriors across <strong>Turn 4 (Mid War) &amp; Turn 8 (Late War) era injections</strong> (where surviving earlier-era cards have ~30% higher opponent-hold probability than newly added era cards) produced 4 compact public features (<code>p_opp_bayes</code>, <code>unseen_turns_norm</code>, <code>is_fresh_reshuffle</code>, <code>is_new_era_arrival</code>). Pairing this with a <strong>Per-Card Opponent-Hand BCE head</strong> reading <code>[card_repr[c], glob_repr]</code> drove auxiliary opponent-hand loss down to <code>0.308</code>.</li>
-    </ol>
-
-    <h3>3.3 Asymmetric HL-Gauss Actor-Critic &amp; Two-Timescale SMDP GAE</h3>
-    <p>Following AlphaDefect <a class="cite" href="#ref-1">[1]</a>, training uses a <strong>strictly asymmetric Actor-Critic</strong>: the Actor sees only public observations, while the Critic additionally embeds the privileged true opponent hand during training (with <code>priv_dropout=0.1</code>) and predicts a <strong>128-bin HL-Gauss categorical value distribution</strong> <a class="cite" href="#ref-4">[4]</a> alongside a scalar head. Credit assignment separates per-<code>(env, side)</code> zero-sum trajectories into <strong>Two-Timescale SMDP GAE</strong>: the Macro chain (card &amp; mode choices, <code>&lambda;=0.95</code>) spans Action Rounds, while the Micro chain (influence/target placements) is cut and bootstrapped at the next Macro decision, with separate Macro/Micro advantage normalization and entropy coefficients.</p>
-
-    <h3>3.4 Optimization, Saved-State Practice, Anti-Plateau Schedule, &amp; Tail SWA</h3>
-    <ul>
-        <li><strong>Muon + Fused AdamW:</strong> Hidden 2D weight matrices use 5-step Newton-Schulz orthogonalized <strong>Muon</strong> <a class="cite" href="#ref-3">[3]</a> while embeddings, norms, and heads use fused CUDA <code>AdamW</code>, tracked with <code>EMA 0.999</code>.</li>
-        <li><strong>Saved-State Practice (<code>25%</code> of self-play envs):</strong> High-uncertainty Mid/Late-War and DEFCON-2 states are sampled proportional to <code>[p(1-p)]<sup>3</sup></code>&mdash;importantly snapshotting and restoring the exact <code>PublicCardBeliefTracker</code> state alongside the C++ <code>GameState</code>! (We also tested injecting the official Late War Turn-8 scenario directly in <code>v5</code>, which skewed early-game balance and underperformed pure Turn-1 + 25% Saved-State Practice.)</li>
-        <li><strong>Anti-Plateau Schedule (<code>v7</code>):</strong> Adding a 4th LR halving at <code>u=26,000</code>, smooth linear entropy annealing from <code>u=20k..38k</code> down to <code>0.4&times;</code>, and a <strong>4&times; wider PFSP pool</strong> (<code>64</code> snapshots spanning <code>7,680</code> updates &asymp; 1B decisions) kept <code>v7</code> climbing through <code>u=40,000</code>. Because <code>v7</code> was still improving at the end, a sharper 21-checkpoint FP64 tail SWA (<code>u=36k..40k</code>, <strong><code>1,860.7 Elo</code></strong>) beat wider plateau averages (<code>u=20k..40k</code>, <code>1,827.0 Elo</code>).</li>
-    </ul>
-
-    <h3>3.5 Zero-Loss MLSys Engineering (2.09&times; Per-GPU Throughput)</h3>
-    <p>Four bit-preserving systems optimizations more than doubled per-GPU training speed on 7&times; H100 80GB (pushing 15.4M <code>v6</code> to <strong><code>~33,000 dec/s</code></strong> on 7 GPUs and keeping 41.4M <code>v7</code> comfortably under 30 GiB VRAM via <code>minibatch=1024, grad_accum=2</code>):</p>
-    <ul>
-        <li><strong>Train-only <code>torch.compile</code>:</strong> Compiling only the inner <code>_forward_single</code> method with <code>dynamic=True</code> during <code>train()</code> keeps rollout/eval eager and preserves 100% identical <code>state_dict()</code> keys.</li>
-        <li><strong>GPU-staged rollouts with zero per-minibatch syncs:</strong> Moving each rank's entire <code>RolloutBatch</code> to GPU once per update, indexing with on-GPU <code>randperm</code>, and removing all 7 per-minibatch <code>.item()</code> host syncs.</li>
-        <li><strong>Fused CUDA <code>AdamW</code> + in-place <code>Muon.step()</code></strong> and <strong>lazy <code>GameState</code> capture</strong> (<code>maybe_capture_lazy()</code>) eliminating &gt;95% of C++ state deep copies during rollouts.</li>
-    </ul>
-
-    <h3>Summary Comparison: DeepStruggle Default vs. AlphaStruggle <code>v7</code></h3>
-    <div class="table-wrap">
-        <table class="comparison">
-            <thead>
-                <tr>
-                    <th>Dimension</th>
-                    <th>DeepStruggle Default (<code>A8 / E9</code>)</th>
-                    <th>AlphaStruggle <code>v7</code> (<code>41.4M</code> Side-Split)</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr>
-                    <th scope="row">Backbone</th>
-                    <td>Flat grouped MLP (~1.5M shared / ~3.0M side-split, no self-attention)</td>
-                    <td><strong>8-layer Side-Split Pre-Norm Entity-Record Transformer</strong> (<code>d=384, 6H, ff=1536</code>, <code>20.7M &times; 2 = 41.4M</code>, 136 entity tokens, <code>1.0&times;</code> inference FLOPs)</td>
-                </tr>
-                <tr>
-                    <th scope="row">Public Features</th>
-                    <td>Raw 3,824-float v2.3 observation</td>
-                    <td>Entity IDs + static content tables + <strong>10d/country tactical consequences</strong> + <strong>4d Core DEFCON</strong> + <strong>4d Card Event Status</strong> + <strong>4d Bayesian Card Counting</strong></td>
-                </tr>
-                <tr>
-                    <th scope="row">Critic &amp; Aux Heads</th>
-                    <td>Symmetric scalar MSE critic</td>
-                    <td><strong>Strict Asymmetric Actor-Critic</strong> (privileged opponent hand, <code>priv_dropout=0.1</code>) + <strong>128-bin HL-Gauss</strong> + <strong>Per-Card Opp-Hand BCE Head</strong></td>
-                </tr>
-                <tr>
-                    <th scope="row">Credit Assignment</th>
-                    <td>Single-timescale GAE</td>
-                    <td>Per-player zero-sum trajectories + <strong>Two-Timescale SMDP GAE</strong> (Macro/Micro split)</td>
-                </tr>
-                <tr>
-                    <th scope="row">Optimization &amp; Data</th>
-                    <td>Adam, NashPG pool, Turn-1 starts</td>
-                    <td><strong>Muon + Fused AdamW + EMA 0.999</strong> + <strong>Saved-State Practice</strong> (with belief snapshots) + 4&times; wider PFSP + LR/entropy annealing + FP64 Tail SWA</td>
-                </tr>
-                <tr>
-                    <th scope="row">Peak Pure-Greedy Elo</th>
-                    <td>~1,636 Elo (<code>Ames</code> @ 20.0B steps)</td>
-                    <td><strong><code>1,860.7 Elo</code></strong> (<code>v7</code> @ 5.06B steps; crosses <code>Ames</code> at <code>~0.62B</code> steps = <strong><code>32&times;</code></strong>)</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
-
-    <h2 id="quickstart">4. Open Weights, Reproducibility &amp; Live Play</h2>
-    <p>Every model checkpoint (<code>v3</code>, <code>v6</code>, and <code>v7</code> in both lossless FP32 and compact FP16), YAML training config, and complete per-update <code>metrics.jsonl</code> log is publicly hosted at <a href="https://huggingface.co/wdlctc/alpha-struggle">huggingface.co/wdlctc/alpha-struggle</a>, with the full codebase and 124-test suite at <a href="https://github.com/wdlctc/alpha-struggle">github.com/wdlctc/alpha-struggle</a>:</p>
+    <h2 id="quickstart">7. Open Weights, Complete Training Logs &amp; Reproducibility</h2>
+    <p>All code, 124 unit &amp; zero-leakage tests, YAML configs, <code>v3/v6/v7</code> FP32 &amp; FP16 checkpoints, and full 40,000-update <code>metrics.jsonl</code> logs are publicly released under MIT at <a href="https://github.com/wdlctc/alpha-struggle">github.com/wdlctc/alpha-struggle</a> and <a href="https://huggingface.co/wdlctc/alpha-struggle">huggingface.co/wdlctc/alpha-struggle</a>:</p>
 
 <pre>git clone --recurse-submodules https://github.com/wdlctc/alpha-struggle.git
 cd alpha-struggle
@@ -377,19 +399,17 @@ mkdir -p runs/h100_v7
 curl -L -o runs/h100_v7/v7_champion_swa_u36k_u40k_fp32.pt \
   https://huggingface.co/wdlctc/alpha-struggle/resolve/main/v7/v7_champion_swa_u36k_u40k_fp32.pt
 
-# Reproduce the 1,000-game unseen championship ladder (pure Greedy)
+# Reproduce the official 1,000-game unseen championship ladder (pure Greedy)
 python scripts/eval_ladder.py \
   --checkpoint runs/h100_v7/v7_champion_swa_u36k_u40k_fp32.pt \
   --obs-features 4 \
   --rungs e8_300m e8_1b e8_13b_1539 e81_b6_1573 e9_20b_1636 \
   --seed-pairs 100 --seed-offset 888000 --batch-envs 100 --device cuda:0
 
-# Watch live AI-vs-AI games on the interactive Deluxe World Map UI (:8765)
+# Launch the interactive Deluxe World Map live broadcast UI (:8765)
 python scripts/live_arena.py \
   --checkpoint runs/h100_v7/v7_champion_swa_u36k_u40k_fp32.pt \
   --obs-features 4 --port 8765 --device auto</pre>
-
-    <p><strong>What's next in 2027?</strong> Even at <code>u=40,000</code>, <code>v7</code>'s value and auxiliary losses had not fully flatlined yet. Combining <code>v7</code>'s 41.4M policy/value network with batched GPU IS-MCTS, testing pure-policy <code>v7</code> directly against <code>Ames + root64</code> search, and pushing further on long-horizon opponent-hand belief modeling remain exciting next steps. Happy New Year, and feel free to challenge <code>v7</code> or build on the open repo!</p>
 
     <h2 id="references">References</h2>
     <ol class="refs">
@@ -403,7 +423,7 @@ python scripts/live_arena.py \
 
     <h2>Citation</h2>
 <pre>@misc{luo2027alphastruggle,
-  title  = {AlphaStruggle: Reaching 1,861 Elo in Twilight Struggle with Zero Search and 32x Higher Sample Efficiency},
+  title  = {How We Optimized AlphaStruggle to 1,861 Elo in Twilight Struggle},
   author = {Cheng Luo},
   year   = {2027},
   month  = jan,
